@@ -689,6 +689,14 @@ def main(argv=None) -> int:
                   f"C–P {rec['cp']['value']}%")
     except Exception as e:  # noqa: BLE001
         print(f"[警告] 衰退概率计算失败: {e}", file=sys.stderr)
+    cr = None
+    try:
+        import credit
+        cr = credit.run(out, args.offline)
+        if cr:
+            print(f"信用风险 {cr['asof']}: {cr['level']},亮灯 {cr['n_on']}/{len(cr['lights'])}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[警告] 信用风险模块失败: {e}", file=sys.stderr)
     rp = write_report(f, sc, alerts, cal, out, w, asof,
                       "新指标的历史检验见 output/research_summary.md" if rs else None)
     extra = []
@@ -698,6 +706,9 @@ def main(argv=None) -> int:
     if rec:
         import recession
         extra += recession.report_lines(rec)
+    if cr:
+        import credit
+        extra += credit.report_lines(cr)
     if extra:
         for p in (rp, out / "report_latest.md"):
             p.write_text(p.read_text(encoding="utf-8") + "\n".join(extra), encoding="utf-8")
