@@ -97,8 +97,10 @@ def write_dashboard(f: pd.DataFrame, sc: pd.DataFrame, alerts: list[str], cal: p
     from recession import page as recession_page
     bub_html, bub_script = bubble_page(log_path.parent)
     rec_html, rec_script = recession_page(log_path.parent)
-    html = TEMPLATE.replace("__GEARS__", GEARS_HTML + bub_html + rec_html).replace(
-        "__GEARS_SCRIPT__", GEARS_SCRIPT + bub_script + rec_script)
+    from credit import page as credit_page
+    cr_html, cr_script = credit_page(log_path.parent)
+    html = TEMPLATE.replace("__GEARS__", GEARS_HTML + bub_html + rec_html + cr_html).replace(
+        "__GEARS_SCRIPT__", GEARS_SCRIPT + bub_script + rec_script + cr_script)
     html = html.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(html, encoding="utf-8")

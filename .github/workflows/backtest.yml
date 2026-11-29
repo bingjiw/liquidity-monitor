@@ -21,6 +21,8 @@ jobs:
       - run: pip install pandas requests openpyxl xlrd
       - run: python backtest/fetch_market.py
       - run: python liquidity_monitor.py --out output
+        env:
+          SEC_UA: ${{ secrets.SEC_UA }}
       - name: Commit results
         run: |
           git config user.name "liquidity-bot"

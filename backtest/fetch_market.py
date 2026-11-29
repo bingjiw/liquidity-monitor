@@ -16,11 +16,16 @@ import requests
 START = "2003-01-01"
 EXTRA = {"GLD": "GLD", "IWM": "IWM", "SOXX": "SOXX", "HYG": "HYG", "^VIX": "VIX_Y",
          "BTC-USD": "BTC", "IBIT": "IBIT", "MSTR": "MSTR",
-         "VTI": "VTI", "VXUS": "VXUS", "EFA": "EFA", "IEF": "IEF"}
+         "VTI": "VTI", "VXUS": "VXUS", "EFA": "EFA", "IEF": "IEF",
+         # 信用模块(credit.py):AI 基建借款人、私募信贷 BDC、BDC / 杠杆贷款 ETF
+         "ORCL": "ORCL", "CRWV": "CRWV", "BIZD": "BIZD", "BKLN": "BKLN",
+         "ARCC": "ARCC", "OBDC": "OBDC", "BXSL": "BXSL", "FSK": "FSK"}
+# 这些用未复权收盘价:BDC 要和当时公布的每股净值相比,复权价会把过去的价格压低
+UNADJ = {"ARCC", "OBDC", "BXSL", "FSK"}
 OUT = Path(__file__).resolve().parent.parent / "output" / "market.csv"
 
 
-def yahoo(sym: str) -> pd.Series:
+def yahoo(sym: str, adjusted: bool = True) -> pd.Series:
     t0 = int(pd.Timestamp(START).timestamp())
     t1 = int(time.time()) + 86400
     url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
@@ -30,7 +35,7 @@ def yahoo(sym: str) -> pd.Series:
     res = r.json()["chart"]["result"][0]
     idx = pd.to_datetime(res["timestamp"], unit="s").normalize()
     ind = res["indicators"]
-    adj = ind["adjclose"][0]["adjclose"] if ind.get("adjclose") else ind["quote"][0]["close"]
+    adj = ind["adjclose"][0]["adjclose"] if adjusted and ind.get("adjclose") else ind["quote"][0]["close"]
     s = pd.Series(adj, index=idx, name=sym).dropna()
     return s[~s.index.duplicated(keep="last")]
 
@@ -58,7 +63,7 @@ def main() -> int:
     # 观察指标用的附加资产(只用 Yahoo,失败就跳过):黄金、小盘、半导体、高收益债 ETF、当天的 VIX
     for sym, name in EXTRA.items():
         try:
-            cols[name] = yahoo(sym)
+            cols[name] = yahoo(sym, adjusted=sym not in UNADJ)
             print(f"{name}: {len(cols[name])} 条, 最新 {cols[name].index.max().date()}")
         except Exception as e:  # noqa: BLE001
             print(f"[警告] {name} 失败: {e}", file=sys.stderr)
