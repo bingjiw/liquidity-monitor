@@ -20,6 +20,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -39,8 +40,27 @@ BDC = ["ARCC", "OBDC", "BXSL", "FSK"]
 BDC_CIK = {"ARCC": 1287750, "OBDC": 1655888, "BXSL": 1736035, "FSK": 1422183}  # 抓 SEC 代码表失败时用
 ETFS = {"BIZD": "BDC ETF BIZD", "BKLN": "杠杆贷款 ETF BKLN", "HYG": "高收益债 ETF HYG"}
 WATCH_FROM, WATCH_TO = "2026-11-28", "2026-12-09"
-# SEC 要求声明 User-Agent;用通用名字和 noreply 地址,不带个人信息
-SEC_UA = {"User-Agent": "liquidity-monitor research script bot@users.noreply.github.com"}
+# SEC 要求 User-Agent 写"名字 邮箱"。可在仓库 Secrets 里设 SEC_UA(例如 "张三 me@example.com")覆盖;
+# 默认用通用名字和 noreply 地址,不带个人信息。
+SEC_UAS = [u for u in [os.environ.get("SEC_UA"), "LiquidityMonitor bot@users.noreply.github.com",
+                       "Mozilla/5.0 (compatible; LiquidityMonitor/1.0; +https://github.com)"] if u]
+_sec_ok: dict = {}
+
+
+def sec_get(url: str):
+    """依次试几个 User-Agent;403 不重试同一个。记住第一个成功的。"""
+    last = None
+    for ua in ([_sec_ok["ua"]] if "ua" in _sec_ok else SEC_UAS):
+        try:
+            r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=30)
+            if r.status_code == 200:
+                _sec_ok["ua"] = ua
+                return r
+            last = f"HTTP {r.status_code}"
+        except Exception as e:  # noqa: BLE001
+            last = str(e)[:80]
+        time.sleep(0.5)
+    raise RuntimeError(f"{url.rsplit('/', 3)[-3]}: {last}")
 
 
 def _get(url: str, params: dict | None = None, headers: dict | None = None, retries: int = 3):
@@ -117,7 +137,7 @@ def sec_nav(offline: bool, out: Path) -> tuple[dict, dict]:
     ciks = dict(BDC_CIK)
     if not offline:
         try:
-            t = _get("https://www.sec.gov/files/company_tickers.json", headers=SEC_UA).json()
+            t = sec_get("https://www.sec.gov/files/company_tickers.json").json()
             m = {v["ticker"]: int(v["cik_str"]) for v in t.values()}
             ciks.update({k: m[k] for k in BDC if k in m})
         except Exception as e:  # noqa: BLE001
@@ -127,7 +147,7 @@ def sec_nav(offline: bool, out: Path) -> tuple[dict, dict]:
         if not offline:
             try:
                 url = f"https://data.sec.gov/api/xbrl/companyconcept/CIK{ciks[tk]:010d}/us-gaap/NetAssetValuePerShare.json"
-                j = _get(url, headers=SEC_UA).json()
+                j = sec_get(url).json()
                 for unit, arr in j.get("units", {}).items():
                     for x in arr:
                         if x.get("form") in ("10-Q", "10-K", "10-Q/A", "10-K/A") and x.get("end") and x.get("val"):

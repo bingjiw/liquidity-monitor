@@ -23,6 +23,8 @@ jobs:
         run: python backtest/fetch_market.py
         continue-on-error: true
       - run: python liquidity_monitor.py --out output
+        env:
+          SEC_UA: ${{ secrets.SEC_UA }}
       - name: Commit results
         run: |
           git config user.name "liquidity-bot"
