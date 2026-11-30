@@ -151,6 +151,8 @@ h2{font-size:17px;margin:0 0 12px}
 .alerts li{padding:8px 10px;border-left:3px solid var(--tight);background:var(--band-tight);border-radius:4px;margin-top:6px;font-size:14px}
 .ok{color:var(--muted);font-size:14px;margin-top:10px}
 .chart{width:100%;height:360px}
+#gdNavSel label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-size:13px}
+.nvk{display:inline-block;width:16px;height:0;border-top:2.5px solid currentColor;vertical-align:middle}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
 select,input[type=date],button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 button{cursor:pointer}
@@ -203,8 +205,17 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
     <div class="alab" id="gdLab"></div>
     <div class="sub" id="gdWhy" style="margin-top:6px"></div>
     <div class="row" style="margin-top:8px"><button data-gr="etf" class="on">2024 ETF 上市后</button><button data-gr="all">2004 年至今(看历史上的宽松加码)</button></div>
-    <div id="cGuide" class="chart" style="height:380px;margin-top:6px"></div>
-    <div class="note">把鼠标移到图上任意一天(手机上点一下),上面就显示那一天的操作建议;移开或在最右端就是今天的建议。上图:流动性综合指数 20 日均值,红区 = 低于 35,绿区 = 高于 50,深绿 = 高于 70。下图:每天各资产的建议比例。三档规则:① 20 日均值低于 35 连续 20 天 → 减半(比特币 20%,股票减半,其余放现金),高于 50 连续 20 天 → 恢复正常(比特币 40%);② 美联储任一大规模宽松事件(QE、紧急贷款工具、停止或放慢缩表、购买短债补充准备金等)的第二天 → 宽松加码(比特币 70%、股票 25%、美债 5%),持有约一年。减半信号优先:2025-10/12 联储宣布停止缩表和买短债时,指数已处在减半状态,所以现在没有加码;点“2004 年至今”可以看 2008–09、2010–13、2019–21、2023–25 年等宽松期规则会怎么建议(紫色底色 = 加码,红色底色 = 减半)。2024 年前的比特币比例只是规则输出,不算收益。比例是假设的,只是规则输出,不是投资建议。</div>
+    <h3 style="margin:10px 0 2px">流动性择时配置图</h3>
+    <div class="row" id="gdNavSel" style="margin:4px 0 0;gap:14px">
+      <span class="sub">叠加曲线(起点 = 1 元):</span>
+      <label><input type="checkbox" data-nav="timed" checked> <i class="nvk" data-k="timed"></i>按本图调仓的净值</label>
+      <label><input type="checkbox" data-nav="spy" checked> <i class="nvk" data-k="spy"></i>美股大盘 SPY</label>
+      <label><input type="checkbox" data-nav="btc" checked> <i class="nvk" data-k="btc"></i>比特币</label>
+      <label><input type="checkbox" data-nav="hold"> <i class="nvk" data-k="hold"></i>同比例不择时</label>
+    </div>
+    <div id="cGuide" class="chart" style="height:600px;margin-top:6px"></div>
+    <div class="note" id="gdNavNote"></div>
+    <div class="note">把鼠标移到图上任意一天(手机上点一下),上面就显示那一天的操作建议;移开或在最右端就是今天的建议。上图:流动性综合指数 20 日均值,红区 = 低于 35,绿区 = 高于 50,深绿 = 高于 70。下图:每天各资产的建议比例。三档规则:① 20 日均值低于 35 连续 20 天 → 减半(比特币 20%,股票减半,其余放现金),高于 50 连续 20 天 → 恢复正常(比特币 40%);② 美联储任一大规模宽松事件(QE、紧急贷款工具、停止或放慢缩表、购买短债补充准备金等)的第二天 → 宽松加码(比特币 70%、股票 25%、美债 5%),持有约一年。减半信号优先:2025-10/12 联储宣布停止缩表和买短债时,指数已处在减半状态,所以现在没有加码;点“2004 年至今”可以看 2008–09、2010–13、2019–21、2023–25 年等宽松期规则会怎么建议(紫色底色 = 加码,红色底色 = 减半)。下面的净值曲线说明了 2024 年前比特币怎么计算。比例是假设的,只是规则输出,不是投资建议。</div>
   </div>
 
   <div class="card" id="holdCard">
@@ -674,6 +685,7 @@ else {
   const G = D.bt.portfolio.guide, names = Object.keys(G.alloc), n = G.dates.length;
   const AC = {"比特币": "--p2", "美股 VTI": "--p1", "海外股 VXUS": "--p5", "美债 IEF": "--p4", "现金 SGOV": "--neutral"};
   const col = k => css(AC[k] || "--muted");
+  let NV = null;  // 当前时间范围归一后的净值曲线
   const show = i => {
     const full = G.sig[i] >= 1, loose = G.sig[i] >= 2, sm = G.sm[i];
     document.getElementById("gdDate").textContent = i === n - 1 ? `今天的建议(数据到 ${G.dates[i]})` : `历史上 ${G.dates[i]} 的建议`;
@@ -697,24 +709,59 @@ else {
       : full
       ? `流动性综合指数 20 日均值 ${smt}。` + (run > 0 ? `已连续 ${run} 天低于 35,再 ${Math.max(20 - run, 0)} 天仍低于 35 就减仓。` : `连续 20 天低于 35 才会减仓。`)
       : `流动性综合指数 20 日均值 ${smt},之前连续 20 天低于 35 → 减半。` + (run > 0 ? `已连续 ${run} 天高于 50,再 ${Math.max(20 - run, 0)} 天就恢复满仓。` : `要连续 20 天高于 50 才恢复满仓。`);
-    const t = G.eq_timed[i], h = G.eq_hold[i];
-    document.getElementById("gdEq").innerHTML = t == null ? `比特币 ETF 上市(2024-01-11)前:<br>这里只显示规则当时会给出的比例,不算收益`
-      : `2024-01-11 投入 1 元,到这天<br>按指引 <b>${t.toFixed(2)}</b> 元 · 一直持有 <b>${h.toFixed(2)}</b> 元`;
+    if (NV){
+      const s = NV.s0, v = k => { const a = NV.norm[k]; return a && a[i] != null ? a[i].toFixed(2) : null; };
+      document.getElementById("gdEq").innerHTML = i < s ? `${G.dates[s]} 之前,不在当前净值区间`
+        : `${G.dates[s]} 投入 1 元,到这天<br>按本图调仓 <b>${v("timed")}</b> 元 · SPY <b>${v("spy") ?? "—"}</b>` + (v("btc") ? ` · 比特币 <b>${v("btc")}</b>` : "");
+    } else {
+      const t = G.eq_timed[i], h = G.eq_hold[i];
+      document.getElementById("gdEq").innerHTML = t == null ? `比特币 ETF 上市(2024-01-11)前:<br>这里只显示规则当时会给出的比例,不算收益`
+        : `2024-01-11 投入 1 元,到这天<br>按指引 <b>${t.toFixed(2)}</b> 元 · 一直持有 <b>${h.toFixed(2)}</b> 元`;
+    }
   };
   const zone = (a, b, c) => ({type:"rect", xref:"paper", yref:"y", x0:0, x1:1, y0:a, y1:b, fillcolor: css(c), line:{width:0}, layer:"below"});
   const lowB = []; let s0 = null;
   G.sig.forEach((p, i) => { if (p < 1 && s0 == null) s0 = i; if ((p >= 1 || i === n - 1) && s0 != null){ lowB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[s0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--tight"), opacity:0.07, line:{width:0}, layer:"below"}); s0 = null; } });
   const hiB = []; let h0 = null;
   G.sig.forEach((p, i) => { if (p >= 2 && h0 == null) h0 = i; if ((p < 2 || i === n - 1) && h0 != null){ hiB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[h0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--p4"), opacity:0.08, line:{width:0}, layer:"below"}); h0 = null; } });
-  const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"综合指数 20 日均值", hovertemplate:"指数均值 %{y:.1f}<extra></extra>"}];
-  names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
-  Plotly.newPlot("cGuide", tr, baseLayout({grid:{rows:2, columns:1, roworder:"top to bottom"}, shapes:[zone(0,35,"--band-tight"), zone(50,100,"--band-loose"), zone(70,100,"--band-loose"), ...lowB, ...hiB],
-    yaxis:{domain:[0.62,1], range:[5,95], gridcolor: css("--grid"), title:{text:"指数"}}, yaxis2:{domain:[0,0.56], range:[0,1], tickformat:".0%", gridcolor: css("--grid"), title:{text:"建议比例"}},
-    xaxis:{type:"date", gridcolor: css("--grid"), anchor:"y2"}, showlegend:false, margin:{l:56, r:16, t:6, b:30}}), cfg);
-  show(n - 1);
-  const gr = k => { Plotly.relayout("cGuide", {"xaxis.range": [k === "all" ? G.dates[0] : G.btc_start, G.dates[n - 1]]});
-    document.querySelectorAll("[data-gr]").forEach(b => b.classList.toggle("on", b.dataset.gr === k)); };
+  const N = G.nav;
+  const NVS = {timed: ["按本图调仓的净值", "--ink", 2.4, "solid"], spy: ["美股大盘 SPY", "--p1", 1.6, "solid"],
+               btc: ["比特币", "--p2", 1.6, "solid"], hold: ["同比例不择时", "--muted", 1.4, "dot"]};
+  document.querySelectorAll(".nvk").forEach(e => e.style.color = css(NVS[e.dataset.k][1]));
+  const navOn = k => { const c = document.querySelector(`[data-nav="${k}"]`); return c && c.checked; };
+  let range = "etf";
+  const draw = () => {
+    const s0 = range === "all" ? 0 : Math.max(G.dates.indexOf(G.btc_start), 0);
+    const norm = {};
+    if (N) for (const k of Object.keys(NVS)){
+      const a = N[k]; if (!a) continue;
+      let b = s0; while (b < n && a[b] == null) b++;       // 比特币在 2014-09 之前没有价格,从它有价格的那天起算 1
+      norm[k] = a.map((v, j) => j < s0 || v == null || b >= n ? null : v / a[b]);
+    }
+    NV = N ? {s0, norm} : null;
+    const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"综合指数 20 日均值", hovertemplate:"指数均值 %{y:.1f}<extra></extra>"}];
+    names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
+    Object.entries(NVS).forEach(([k, [nm, c, w, dash]]) => { if (norm[k]) tr.push({x: G.dates, y: norm[k], type:"scatter", mode:"lines", name: nm,
+      visible: navOn(k) ? true : "legendonly", line:{color: css(c), width: w, dash}, xaxis:"x", yaxis:"y3", hovertemplate: nm + " %{y:.2f} 元<extra></extra>"}); });
+    const anyNav = N && Object.keys(NVS).some(navOn);
+    const D3 = anyNav ? [[0.70,1],[0.36,0.65],[0,0.31]] : [[0.62,1],[0,0.56],[0,0]];
+    Plotly.react("cGuide", tr, baseLayout({shapes:[zone(0,35,"--band-tight"), zone(50,100,"--band-loose"), zone(70,100,"--band-loose"), ...lowB, ...hiB],
+      yaxis:{domain:D3[0], range:[5,95], gridcolor: css("--grid"), title:{text:"指数"}}, yaxis2:{domain:D3[1], range:[0,1], tickformat:".0%", gridcolor: css("--grid"), title:{text:"建议比例"}},
+      yaxis3:{domain:D3[2], type:"log", visible: !!anyNav, gridcolor: css("--grid"), title:{text:"净值(元,对数)"}, tickformat: range === "all" ? ",~g" : ".2f"},
+      xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[G.dates[s0], G.dates[n - 1]]}, showlegend:false, margin:{l:56, r:16, t:6, b:30}}), cfg);
+    const last = k => norm[k] ? norm[k][n - 1] : null, f = v => v == null ? "—" : v.toFixed(2) + " 元";
+    document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数,中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
+      + `到 ${G.dates[n - 1]}:按本图调仓 <b>${f(last("timed"))}</b>,同比例不择时 ${f(last("hold"))},SPY ${f(last("spy"))},比特币 ${f(last("btc"))}`
+      + (range === "all" ? `(比特币从有价格的 ${N.btc_first} 起算 1 元)` : "") + "。"
+      + `<br>净值怎么算:各类资产对应 比特币 = BTC 现货价格,美股 = VTI,海外股 = VXUS(2011 年前用 EFA 接上),美债 = IEF,现金 = 联邦基金利率(按天计息);美股、债券 ETF 用复权价(含分红)。`
+      + `每天按当天的建议比例再平衡(相当于持续调仓),信号次日执行,换手部分扣 0.05% 交易成本,不计税。比特币 2014-09 之前没有价格,那份比例当作现金;2024-01 之前用的是现货价格,当时还买不到 ETF。`
+      + `“同比例不择时”= 一直按正常比例(比特币 40%、VTI 25%、VXUS 10%、IEF 15%、现金 10%)持有,用来看择时本身多赚还是少赚。历史模拟,不是投资建议。`;
+    show(n - 1);
+  };
+  const gr = k => { range = k; draw(); document.querySelectorAll("[data-gr]").forEach(b => b.classList.toggle("on", b.dataset.gr === k)); };
   document.querySelectorAll("[data-gr]").forEach(b => b.onclick = () => gr(b.dataset.gr));
+  document.querySelectorAll("[data-nav]").forEach(c => c.onchange = draw);
+  if (!N) document.getElementById("gdNavSel").style.display = "none";
   gr("etf");
   const el = document.getElementById("cGuide");
   el.on("plotly_hover", ev => { const x = String(ev.points[0].x).slice(0, 10); const i = G.dates.indexOf(x); if (i >= 0) show(i); });
