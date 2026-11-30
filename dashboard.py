@@ -147,6 +147,8 @@ h2{font-size:17px;margin:0 0 12px}
 .delta{background:var(--bg);border-radius:8px;padding:8px 10px}
 .delta b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
 .delta span{font-size:12px;color:var(--muted)}
+.hnow{text-align:right}
+@media (max-width:760px){.hnow{text-align:left;flex-basis:100%}}
 .alerts{margin:12px 0 0;padding:0;list-style:none}
 .alerts li{padding:8px 10px;border-left:3px solid var(--tight);background:var(--band-tight);border-radius:4px;margin-top:6px;font-size:14px}
 .ok{color:var(--muted);font-size:14px;margin-top:10px}
@@ -237,12 +239,12 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
 
   <div class="card">
     <div class="hero">
-      <div>
+      <div class="deltas" id="deltas"></div>
+      <div class="hnow">
         <div class="sub">综合流动性指数(0–100,50 = 三年中性)</div>
         <div class="big" id="now"></div>
         <div style="margin-top:8px"><span class="badge" id="regime"></span></div>
       </div>
-      <div class="deltas" id="deltas"></div>
     </div>
     <ul class="alerts" id="alerts"></ul>
   </div>
@@ -494,10 +496,10 @@ const nowV = D.index[li];
 document.getElementById("now").textContent = fmt(nowV);
 const [rn, rc] = regime(nowV);
 const badge = document.getElementById("regime"); badge.textContent = rn; badge.style.background = rc;
-document.getElementById("deltas").innerHTML = [["一周前",5],["四周前",20],["三个月前",63],["一年前",252]].map(([t,n]) => {
+document.getElementById("deltas").innerHTML = [["一年前",252],["三个月前",63],["四周前",20],["一周前",5]].map(([t,n]) => {
   const k = li - n, v = k >= 0 ? D.index[k] : null, d = v == null ? null : nowV - v;
   const cls = d == null ? "" : d >= 0 ? "pos" : "neg";
-  return `<div class="delta"><span>${t}</span><b>${fmt(v)}</b><span class="${cls}">${d == null ? "" : (d >= 0 ? "+" : "") + fmt(d)}</span></div>`;
+  return `<div class="delta"><span>${t}</span><b>${fmt(v)}</b><span class="${cls}">${d == null ? "" : "至今 " + (d >= 0 ? "+" : "") + fmt(d)}</span></div>`;
 }).join("");
 document.getElementById("alerts").outerHTML = D.alerts.length
   ? `<ul class="alerts">${D.alerts.map(a => `<li>${a}</li>`).join("")}</ul>`
