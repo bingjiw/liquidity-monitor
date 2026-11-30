@@ -224,17 +224,18 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
 
   <div class="card" id="holdCard">
     <h2>我的持仓 vs 建议比例</h2>
-    <div class="sub">在每类资产旁边填你现在实际持有的金额(美元、人民币都行,单位统一就好;也可以直接填百分比)。数据只保存在你这台设备的浏览器里,不会上传到任何地方;换浏览器或清除网站数据后需要重新填。</div>
+    <div class="sub">比特币填持有的<b>个数</b>(例如 0.35),页面会自动取实时 BTC 美元价格折算成美元;其他资产填<b>美元金额</b>。数据只保存在你这台设备的浏览器里,不会上传到任何地方;换浏览器或清除网站数据后需要重新填。</div>
     <div class="hgrid" style="margin-top:12px">
       <div>
         <div class="hin" id="hIn"></div>
+        <div class="sub" id="hBtc" style="margin-top:8px"></div>
         <div class="row" style="margin-top:10px"><span class="sub" id="hTotal"></span><button id="hClear" style="margin-left:auto">清空</button></div>
       </div>
       <div id="cHold" class="chart" style="height:320px"></div>
     </div>
     <div id="hSum" style="margin-top:8px;font-size:14px"></div>
     <div class="scroll"><table id="hTbl" style="margin-top:8px"></table></div>
-    <div class="note">建议比例取上面“操作指引”今天的数。调整金额 = 总资产 × 建议比例 − 现有金额,按总资产不变计算。差距不到 1 个百分点算基本到位。MSTR 等比特币相关股票可以算进比特币。只是规则输出,不是投资建议。</div>
+    <div class="note">建议比例取上面“操作指引”今天的数。调整金额 = 总资产 × 建议比例 − 现有金额,按总资产不变计算。差距不到 1 个百分点算基本到位。比特币价格依次尝试 Coinbase、Kraken、CoinGecko、Binance 的公开接口,每分钟刷新;都取不到时用页面生成时的收盘价,并在输入框下方注明。MSTR 等比特币相关股票可以按市值折算成 BTC 个数加进去。只是规则输出,不是投资建议。</div>
   </div>
 
   <div class="card">
@@ -1045,19 +1046,53 @@ document.getElementById("calNote").textContent = "金额单位十亿美元。净
   const HC = {"比特币": "--p2", "美股 VTI": "--p1", "海外股 VXUS": "--p5", "美债 IEF": "--p4", "现金 SGOV": "--neutral"};
   const hc = k => css(HC[k] || "--muted");
   const lab = k => { const [a, b] = k.split(" "); return b ? `${a}（${b}）` : a; };
-  const KEY = "lm_holdings_v1";
+  const KEY = "lm_holdings_v1", BTCK = "比特币", BTCN = "比特币#个数";   // 旧版"比特币"存的是金额;个数另存一个键,不混用
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { saved = {}; }
+  let legacyBtc = saved[BTCN] == null && saved[BTCK] != null ? saved[BTCK] : null;   // 旧数据是金额,不当成个数
+  // BTC 价格:先用页面生成时的收盘价兜底,再依次尝试免 key、支持跨域的公开接口
+  const bx = D.bt && D.bt.btc ? D.bt.btc.map((v, i) => [D.bt.dates[i], v]).filter(r => r[1] != null) : [];
+  const btcPx = {v: bx.length ? bx[bx.length - 1][1] : null, src: "收盘价", t: bx.length ? bx[bx.length - 1][0] : null, live: false};
+  const PX_SRC = [
+    ["Coinbase", "https://api.coinbase.com/v2/prices/BTC-USD/spot", j => j.data.amount],
+    ["Kraken", "https://api.kraken.com/0/public/Ticker?pair=XBTUSD", j => Object.values(j.result)[0].c[0]],
+    ["CoinGecko", "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd", j => j.bitcoin.usd],
+    ["Binance", "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", j => j.price]];
+  async function fetchBtc(){
+    for (const [name, url, pick] of PX_SRC){
+      try {
+        const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 6000);
+        const r = await fetch(url, {signal: ctl.signal, cache: "no-store"}); clearTimeout(to);
+        if (!r.ok) continue;
+        const v = parseFloat(pick(await r.json()));
+        if (isFinite(v) && v > 1000){ Object.assign(btcPx, {v, src: name, t: new Date(), live: true}); return true; }
+      } catch (e) {}
+    }
+    return false;
+  }
+  const bjTime = d => d.toLocaleString("zh-CN", {timeZone: "Asia/Shanghai", hour12: false, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"});
   const pct = v => (v * 100).toFixed(1) + "%";
   const money = v => Math.round(v).toLocaleString("zh-CN");
   document.getElementById("hIn").innerHTML = `<span class="sub">资产</span><span class="sub" style="text-align:right">我的持仓</span><span class="sub" style="text-align:right">折算</span><span class="sub" style="text-align:right">建议</span>` +
     names.map((k, i) => `<label for="hv${i}"><i style="background:${hc(k)}"></i>${k}</label>` +
-      `<input id="hv${i}" data-k="${k}" type="text" inputmode="decimal" placeholder="0" value="${saved[k] != null ? saved[k] : ""}">` +
+      (k === BTCK ? `<input id="hv${i}" data-k="${k}" data-btc="1" type="text" inputmode="decimal" placeholder="BTC 个数" value="${saved[BTCN] != null ? saved[BTCN] : ""}">`
+        : `<input id="hv${i}" data-k="${k}" type="text" inputmode="decimal" placeholder="美元" value="${saved[k] != null ? saved[k] : ""}">`) +
       `<span class="sg hp" style="color:var(--ink)">—</span><span class="sg">${+(target[k] * 100).toFixed(1)}%</span>`).join("");
   const inputs = [...document.querySelectorAll("#hIn input")];
   const num = s => { const v = parseFloat(String(s).replace(/[,，\s]/g, "")); return isFinite(v) && v > 0 ? v : 0; };
   function render(){
     const amt = Object.fromEntries(inputs.map(el => [el.dataset.k, num(el.value)]));
+    const bel = inputs.find(el => el.dataset.btc), bn = bel ? num(bel.value) : 0, hb = document.getElementById("hBtc");
+    const pxTxt = btcPx.v == null ? "暂时取不到 BTC 价格" : btcPx.live
+      ? `BTC 实时价 $${money(btcPx.v)}(${btcPx.src},北京时间 ${bjTime(btcPx.t)})`
+      : `BTC $${money(btcPx.v)}:实时价格取不到,用的是 ${btcPx.t} 收盘价`;
+    if (bel){
+      if (bn > 0){ amt[BTCK] = btcPx.v ? bn * btcPx.v : 0; hb.innerHTML = `比特币 ${+bn.toFixed(8)} 个 ≈ <b>$${money(amt[BTCK])}</b> · ${pxTxt}`; }
+      else if (bel.value.trim() === "" && legacyBtc != null && num(legacyBtc) > 0){
+        amt[BTCK] = num(legacyBtc);
+        hb.innerHTML = `<span class="neg">比特币现在改为填个数。</span>暂时沿用你之前填的金额 ${money(num(legacyBtc))},填入个数后会替换 · ${pxTxt}`;
+      } else { amt[BTCK] = 0; hb.textContent = pxTxt; }
+    }
     const total = names.reduce((a, k) => a + amt[k], 0);
     const asPct = Math.abs(total - 100) < 0.5;
     const mv = v => asPct ? (+v.toFixed(1)) + "%" : money(v);
@@ -1089,10 +1124,15 @@ document.getElementById("calNote").textContent = "金额单位十亿美元。净
           `<td class="${ok ? "" : r.d > 0 ? "neg" : "pos"}">${(r.d >= 0 ? "+" : "") + (r.d*100).toFixed(1)}</td>` +
           `<td class="${ok ? "" : r.adj < 0 ? "neg" : "pos"}">${ok ? "基本到位" : r.adj < 0 ? "减 " + mv(-r.adj) : "加 " + mv(r.adj)}</td></tr>`; }).join("");
   }
-  const save = () => { try { const o = {}; inputs.forEach(el => { if (el.value.trim() !== "") o[el.dataset.k] = el.value.trim(); }); localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} };
+  const save = () => { try { const o = {};
+    inputs.forEach(el => { if (el.value.trim() !== "") o[el.dataset.btc ? BTCN : el.dataset.k] = el.value.trim(); });
+    if (o[BTCN] == null && legacyBtc != null) o[BTCK] = legacyBtc;   // 还没填个数时保留旧金额
+    localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} };
   inputs.forEach(el => el.addEventListener("input", () => { save(); render(); }));
-  document.getElementById("hClear").onclick = () => { inputs.forEach(el => el.value = ""); try { localStorage.removeItem(KEY); } catch (e) {} render(); };
+  document.getElementById("hClear").onclick = () => { inputs.forEach(el => el.value = ""); legacyBtc = null; try { localStorage.removeItem(KEY); } catch (e) {} render(); };
   render();
+  fetchBtc().then(ok => { if (ok) render(); });
+  setInterval(() => { if (!document.hidden) fetchBtc().then(ok => { if (ok) render(); }); }, 60000);
 })();
 </script>
 __GEARS_SCRIPT__
