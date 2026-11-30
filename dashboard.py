@@ -180,8 +180,10 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
 .gstat{font-size:22px;font-weight:700;padding:4px 12px;border-radius:8px;color:#fff}
 .abar{display:flex;height:30px;border-radius:6px;overflow:hidden;margin:10px 0 4px;font-size:12px;color:#fff;font-weight:600}
 .abar div{display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
-.alab{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.alab{position:relative;font-size:13px;line-height:20px;min-height:20px}
+.alab span{position:absolute;white-space:nowrap;background:var(--card);padding:0 2px}
 .alab i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+.alab u{position:absolute;width:1px;background:var(--line)}
 .hgrid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(280px,1.2fr);gap:16px;align-items:start}
 @media (max-width:760px){.hgrid{grid-template-columns:1fr}}
 #hTbl td:last-child{white-space:nowrap}
@@ -413,6 +415,58 @@ __GEARS__
 <script>
 const D = __DATA__;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// 比例条图例:每个标签居中对准上方色块;放不下就推开,推得太远就换到下一行(画一条细线连回色块)
+// 比例条图例:每个标签居中对准上方色块。放不下就推开;推得离色块太远就分两行;手机上还放不下就省掉代码(“美股 VTI”→“美股”)
+function layLabels(el, items){
+  if (items) el._items = items; items = el._items; if (!items) return;
+  const W = el.clientWidth, gap = 10, rowH = 22, n = items.length;
+  const measure = key => { el.innerHTML = items.map(it => `<span>${it[key] || it.html}</span>`).join("");
+    const ss = [...el.children]; return items.map((it, j) => { const w = ss[j].offsetWidth, c = (it.a + it.b) / 2 * W;
+      return {w, c, tol: Math.max((it.b - it.a) * W / 2, w / 2), x: 0}; }); };
+  // 把一行里的标签依次排开:先往右推开重叠的,超出右边再整体往左收;返回总偏移,放不下返回 Infinity
+  const place = R => {
+    let right = -Infinity, left = Infinity, cost = 0;
+    R.forEach(o => { o.x = Math.max(Math.min(Math.max(o.c - o.w / 2, 0), W - o.w), right + gap); right = o.x + o.w; });
+    for (let k = R.length - 1; k >= 0; k--){ const o = R[k]; o.x = Math.max(Math.min(o.x, W - o.w, left - gap - o.w), 0); left = o.x; }
+    for (let k = 0; k < R.length; k++){ const o = R[k], d = Math.abs(o.x + o.w / 2 - o.c);
+      if (d > o.tol || (k && o.x < R[k-1].x + R[k-1].w + gap - 0.5)) return Infinity; cost += d; }
+    return cost;
+  };
+  // 在 nRow 行里试所有分行方式,挑偏移最小、连线不穿过上面标签的
+  const search = (L, nRow) => {
+    let best = null; const asg = Array(n).fill(0);
+    for (let m = 0; m < nRow ** n; m++){
+      for (let j = 0, q = m; j < n; j++, q = Math.floor(q / nRow)) asg[j] = q % nRow;
+      if (new Set(asg).size < nRow) continue;
+      let cost = 0;
+      for (let r = 0; r < nRow && cost < Infinity; r++) cost += place(L.filter((_, j) => asg[j] === r));
+      if (cost === Infinity) continue;
+      L.forEach((o, j) => { cost += asg[j] * 4;
+        L.forEach((p, k) => { if (asg[k] < asg[j] && p.x - 2 < o.c && o.c < p.x + p.w + 2) cost += 300; }); });
+      if (!best || cost < best.cost) best = {cost, asg: asg.slice()};
+    }
+    return best;
+  };
+  let L, best = null, nRow = 0;
+  for (const [key, rows] of [["html", 1], ["html", 2], ["short", 1], ...Array.from({length: n - 1}, (_, k) => ["short", k + 2])]){
+    if (key === "short" && !items.some(it => it.short)) continue;
+    L = measure(key); nRow = rows; best = search(L, rows); if (best) break;
+  }
+  const rowOf = best ? best.asg : L.map((_, j) => j);
+  for (let r = 0; r < nRow; r++) place(L.filter((_, j) => rowOf[j] === r));
+  const ss = [...el.children];
+  L.forEach((o, j) => { const r = rowOf[j];
+    Object.assign(ss[j].style, {left: o.x + "px", top: r * rowH + "px"});
+    if (r > 0){  // 第二行起的标签用细线连回色块中心
+      const u = document.createElement("u");
+      Object.assign(u.style, {left: o.c + "px", top: "0px", height: r * rowH + 3 + "px"});
+      el.insertBefore(u, el.firstChild);
+    }
+  });
+  el.style.height = Math.max(...rowOf) * rowH + rowH + "px";
+  if (!el._ro && window.ResizeObserver){ let w0 = W; el._ro = new ResizeObserver(() => { if (el.clientWidth !== w0){ w0 = el.clientWidth; layLabels(el); } }); el._ro.observe(el); }
+}
+
 const N = D.dates.length;
 const last = i => { for (let k = i; k >= 0; k--) if (D.index[k] != null) return k; return -1; };
 const li = last(N - 1);
@@ -693,7 +747,7 @@ else {
     st.textContent = loose ? "宽松加码(比特币和股票加仓)" : full ? "正常持有" : "风险资产减半";
     st.style.background = loose ? css("--p4") : full ? css("--loose") : css("--tight");
     document.getElementById("gdBar").innerHTML = names.map(k => { const v = G.alloc[k][i]; return v > 0.005 ? `<div style="width:${v*100}%;background:${col(k)}">${v >= 0.08 ? (v*100).toFixed(0) + "%" : ""}</div>` : ""; }).join("");
-    document.getElementById("gdLab").innerHTML = names.map(k => `<span><i style="background:${col(k)}"></i>${k} <b>${(G.alloc[k][i]*100).toFixed(0)}%</b></span>`).join("");
+    { let a = 0; layLabels(document.getElementById("gdLab"), names.flatMap(k => { const v = G.alloc[k][i]; a += v; if (v <= 0.005) return []; const sw = `<i style="background:${col(k)}"></i>`, p = ` <b>${(v*100).toFixed(0)}%</b>`; return {a: a - v, b: a, html: sw + k + p, short: sw + k.split(" ")[0] + p}; })); }
     const smt = sm == null ? "—" : sm.toFixed(1);
     let run = 0; for (let j = i; j >= 0 && G.sm[j] != null && (loose ? G.sm[j] < 60 : full ? G.sm[j] < 35 : G.sm[j] > 50); j--) run++;
     let up = 0; if (full && !loose) for (let j = i; j >= 0 && G.sm[j] != null && G.sm[j] > 70; j--) up++;
