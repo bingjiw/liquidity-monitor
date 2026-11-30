@@ -64,7 +64,7 @@ def write_dashboard(f: pd.DataFrame, sc: pd.DataFrame, alerts: list[str], cal: p
                     path: Path, log_path: Path, bt: dict | None = None, w: dict | None = None,
                     asof: dict | None = None, rs: dict | None = None) -> None:
     from liquidity_monitor import PILLAR_NAMES, PILLAR_WEIGHTS, SCORED
-    from watch import calendar_rows
+    from watch import calendar_rows, FOMC, FOMC_SEP
     asof = asof or {}
 
     valid = sc.dropna(subset=["liquidity_index"])
@@ -90,6 +90,7 @@ def write_dashboard(f: pd.DataFrame, sc: pd.DataFrame, alerts: list[str], cal: p
         "watch": w,
         "research": rs,
         "bt": bt,
+        "fomc": [{"d": d, "sep": d in FOMC_SEP} for d in FOMC],
         "log": json.loads(pd.read_csv(log_path).to_json(orient="records")) if log_path.exists() else [],
     }
     from gears import HTML as GEARS_HTML, SCRIPT as GEARS_SCRIPT
@@ -779,7 +780,14 @@ else {
         : `2024-01-11 投入 1 元,到这天<br>按指引 <b>${t.toFixed(2)}</b> 元 · 一直持有 <b>${h.toFixed(2)}</b> 元`;
     }
   };
-  const zone = (a, b, c) => ({type:"rect", xref:"paper", yref:"y", x0:0, x1:1, y0:a, y1:b, fillcolor: css(c), line:{width:0}, layer:"below"});
+  // "现在"= 最新数据日:红色竖虚线贯穿三层,右侧留出未来约 3 个月,只画联储议息会议的问号
+  const lastD = G.dates[n - 1], dayMs = 864e5;
+  const addDays = (d, k) => new Date(Date.parse(d + "T00:00:00Z") + k * dayMs).toISOString().slice(0, 10);
+  const FUT = 92, futEnd = addDays(lastD, FUT);
+  const FM = (D.fomc || []).filter(e => e.d > lastD && e.d <= futEnd);
+  const fomcLast = (D.fomc || []).reduce((m, e) => e.d > m ? e.d : m, "");
+  const WK = "日一二三四五六";
+  const zone = (a, b, c) => ({type:"rect", xref:"x", yref:"y", x0:G.dates[0], x1:lastD, y0:a, y1:b, fillcolor: css(c), line:{width:0}, layer:"below"});
   const lowB = []; let s0 = null;
   G.sig.forEach((p, i) => { if (p < 1 && s0 == null) s0 = i; if ((p >= 1 || i === n - 1) && s0 != null){ lowB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[s0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--tight"), opacity:0.07, line:{width:0}, layer:"below"}); s0 = null; } });
   const hiB = []; let h0 = null;
@@ -816,6 +824,7 @@ else {
   document.querySelectorAll(".nvk").forEach(e => e.style.color = css(NVS[e.dataset.k][1]));
   const navOn = k => { const c = document.querySelector(`[data-nav="${k}"]`); return c && c.checked; };
   let range = "etf";
+  const el0 = document.getElementById("cGuide");
   const draw = () => {
     const s0 = range === "all" ? 0 : Math.max(G.dates.indexOf(G.btc_start), 0);
     const norm = {};
@@ -827,22 +836,41 @@ else {
     NV = N ? {s0, norm} : null;
     const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"流动性综合指数 20 日均值", hovertemplate:"流动性综合指数 %{y:.1f}<extra></extra>"}];
     tr.push(...MK);
+    // 未来联储议息会议:问号图标。挤在一起时上下错开
+    const x0d = G.dates[s0], spanD = (Date.parse(lastD) - Date.parse(x0d)) / dayMs;
+    const padD = Math.max(FUT, Math.round(spanD * 0.04)), xEnd = addDays(lastD, padD);
+    const mob = window.innerWidth < 600, isz = mob ? 15 : 20;
+    const pxPerDay = Math.max(el0.clientWidth - 80, 100) / (spanD + padD);
+    const crowd = FM.some((e, j) => j > 0 && (Date.parse(e.d) - Date.parse(FM[j - 1].d)) / dayMs * pxPerDay < isz + 6);
+    const fy = FM.map((e, j) => crowd ? (j % 2 ? 30 : 62) : 50);
+    if (FM.length) tr.push({x: FM.map(e => e.d), y: fy, type:"scatter", mode:"markers+text", name:"未来联储会议", yaxis:"y", cliponaxis:false,
+      text: FM.map(() => "?"), textposition:"middle center", textfont:{color: css("--p4"), size: mob ? 11 : 14, family:"Arial Black, Arial, sans-serif"},
+      marker:{symbol:"circle", size: isz, color: css("--card"), line:{color: css("--p4"), width: 2}},
+      customdata: FM.map(e => `${e.d}(周${WK[new Date(e.d + "T00:00:00Z").getUTCDay()]})<br>FOMC 议息会议,结果待公布` + (e.sep ? "<br>同时公布经济预测和点阵图" : "") + "<br>美东时间下午 2 点公布(北京时间次日凌晨 2–3 点)"),
+      hovertemplate:"%{customdata}<extra></extra>"});
     names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
     Object.entries(NVS).forEach(([k, [nm, c, w, dash]]) => { if (norm[k]) tr.push({x: G.dates, y: norm[k], type:"scatter", mode:"lines", name: nm,
       visible: navOn(k) ? true : "legendonly", line:{color: css(c), width: w, dash}, xaxis:"x", yaxis:"y3", hovertemplate: nm + " %{y:.2f} 元<extra></extra>"}); });
     const anyNav = N && Object.keys(NVS).some(navOn);
     const D3 = anyNav ? [[0.70,1],[0.36,0.65],[0,0.31]] : [[0.62,1],[0,0.56],[0,0]];
-    Plotly.react("cGuide", tr, baseLayout({shapes:[zone(0,35,"--band-tight"), zone(50,100,"--band-loose"), zone(70,100,"--band-loose"), ...lowB, ...hiB],
+    const nowL = {type:"line", xref:"x", yref:"paper", x0:lastD, x1:lastD, y0:0, y1:1, line:{color: css("--tight"), width: 1.6, dash:"dash"}};
+    const ann = [{xref:"x", yref:"paper", x:lastD, y:0, xanchor:"left", yanchor:"bottom", text:"现在", showarrow:false, xshift:3, font:{color: css("--tight"), size: mob ? 10 : 12}},
+      ...FM.map((e, j) => ({xref:"x", yref:"y", x:e.d, y:fy[j], text: +e.d.slice(5, 7) + "/" + +e.d.slice(8), showarrow:false,
+        yshift: crowd && j % 2 === 0 ? isz / 2 + 8 : -(isz / 2 + 8), font:{color: css("--p4"), size: mob ? 9 : 11}}))];
+    Plotly.react("cGuide", tr, baseLayout({shapes:[zone(0,35,"--band-tight"), zone(50,100,"--band-loose"), zone(70,100,"--band-loose"), ...lowB, ...hiB, nowL], annotations: ann,
       yaxis:{domain:D3[0], range:[5,95], gridcolor: css("--grid"), title:{text:"流动性综合指数<br>(20 日均值)", font:{size:11}}}, yaxis2:{domain:D3[1], range:[0,1], tickformat:".0%", gridcolor: css("--grid"), title:{text:"建议比例"}},
       yaxis3:{domain:D3[2], type:"log", visible: !!anyNav, gridcolor: css("--grid"), title:{text:"净值(元,对数)"}, tickformat: range === "all" ? ",~g" : ".2f"},
-      xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[G.dates[s0], G.dates[n - 1]]}, showlegend:false, margin:{l:64, r:16, t:6, b:30}}), cfg);
+      xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[x0d, xEnd]}, showlegend:false, margin:{l:64, r:16, t:6, b:30}}), cfg);
     const last = k => norm[k] ? norm[k][n - 1] : null, f = v => v == null ? "—" : v.toFixed(2) + " 元";
     document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数(本仓库自建,0–100,20 日均值),上面的记号是每次调仓的触发点(▼ 指数触发减半,▲ 指数触发恢复,◆ 联储宽松事件触发加码,◇ 联储宽松事件但没改变档位,■ 加码期满;鼠标移上去看原因),中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
       + `到 ${G.dates[n - 1]}:按本图调仓 <b>${f(last("timed"))}</b>,同比例不择时 ${f(last("hold"))},SPY ${f(last("spy"))},比特币 ${f(last("btc"))}`
       + (range === "all" ? `(比特币从有价格的 ${N.btc_first} 起算 1 元)` : "") + "。"
       + `<br>净值怎么算:各类资产对应 比特币 = BTC 现货价格,美股 = VTI,海外股 = VXUS(2011 年前用 EFA 接上),美债 = IEF,现金 = 联邦基金利率(按天计息);美股、债券 ETF 用复权价(含分红)。`
       + `每天按当天的建议比例再平衡(相当于持续调仓),信号次日执行,换手部分扣 0.05% 交易成本,不计税。比特币 2014-09 之前没有价格,那份比例当作现金;2024-01 之前用的是现货价格,当时还买不到 ETF。`
-      + `“同比例不择时”= 一直按正常比例(比特币 40%、VTI 25%、VXUS 10%、IEF 15%、现金 10%)持有,用来看择时本身多赚还是少赚。历史模拟,不是投资建议。`;
+      + `<br><span style="color:${css("--tight")}">红色虚线</span> = 现在(最新数据日 ${lastD}),右边是还没发生的日子,所以留白;`
+      + `<span style="color:${css("--p4")}">圆圈问号</span> = 未来约 3 个月内的美联储议息会议决议日(日程取自美联储官网,结果待公布,鼠标移上去或点一下看详情)。`
+      + (fomcLast < futEnd ? `<b>联储日程只维护到 ${fomcLast},需要在 watch.py 的 FOMC 列表补上新公布的日期。</b>` : "")
+      + `<br>“同比例不择时”= 一直按正常比例(比特币 40%、VTI 25%、VXUS 10%、IEF 15%、现金 10%)持有,用来看择时本身多赚还是少赚。历史模拟,不是投资建议。`;
     show(n - 1);
   };
   const gr = k => { range = k; draw(); document.querySelectorAll("[data-gr]").forEach(b => b.classList.toggle("on", b.dataset.gr === k)); };
@@ -853,6 +881,17 @@ else {
   const el = document.getElementById("cGuide");
   el.on("plotly_hover", ev => { const x = String(ev.points[0].x).slice(0, 10); const i = G.dates.indexOf(x); if (i >= 0) show(i); });
   el.on("plotly_unhover", () => show(n - 1));
+  // 虚线右边只有问号图标:鼠标在未来区域时改成只看最近的点,免得把今天的读数混进会议提示里
+  const hoverMode = ev => {
+    const xa = el._fullLayout && el._fullLayout.xaxis; if (!xa || !xa.p2d) return;
+    const r = el.getBoundingClientRect(), t = ev.touches ? ev.touches[0] : ev;
+    const px = t.clientX - r.left - xa._offset, isz = window.innerWidth < 600 ? 15 : 20;
+    const onIcon = FM.some(e => Math.abs(xa.l2p(Date.parse(e.d + "T00:00:00Z")) - px) <= isz / 2 + 3);
+    const want = onIcon || xa.p2l(px) > Date.parse(lastD + "T12:00:00Z") ? "closest" : "x unified";
+    if (want !== el._fullLayout.hovermode) Plotly.relayout(el, {hovermode: want});
+  };
+  el.addEventListener("mousemove", hoverMode, true);
+  el.addEventListener("touchstart", hoverMode, {capture: true, passive: true});
 }
 
 // 综合组合
