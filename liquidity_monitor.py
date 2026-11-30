@@ -372,9 +372,16 @@ def merge_archive(raw: pd.DataFrame, path: Path) -> pd.DataFrame:
 # 计算
 # ---------------------------------------------------------------------------
 
+POSTED_RATES = {"IORB", "IOER"}  # 预先公布的政策利率,不代表有新数据
+
+
 def build_features(raw: pd.DataFrame) -> pd.DataFrame:
     """对齐到工作日并生成衍生序列。单位统一为十亿美元 / 百分点。"""
-    idx = pd.bdate_range(raw.index.min(), raw.index.max())
+    # 结束日只看真正的市场/数据序列:IORB 这类政策利率当天就挂出今天的值,
+    # 会让日期多出一天全是沿用旧值的“空行”(页头日期和建议日期对不上,区间变化类指标还会算出假波动)
+    data_cols = [c for c in raw.columns if c not in POSTED_RATES and raw[c].notna().any()]
+    end = max(raw[c].last_valid_index() for c in data_cols) if data_cols else raw.index.max()
+    idx = pd.bdate_range(raw.index.min(), end)
     d = raw.reindex(raw.index.union(idx)).sort_index().ffill().reindex(idx)
     f = pd.DataFrame(index=idx)
     col = lambda c: d[c] if c in d else pd.Series(float("nan"), index=idx)  # noqa: E731
