@@ -781,6 +781,32 @@ else {
   G.sig.forEach((p, i) => { if (p < 1 && s0 == null) s0 = i; if ((p >= 1 || i === n - 1) && s0 != null){ lowB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[s0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--tight"), opacity:0.07, line:{width:0}, layer:"below"}); s0 = null; } });
   const hiB = []; let h0 = null;
   G.sig.forEach((p, i) => { if (p >= 2 && h0 == null) h0 = i; if ((p < 2 || i === n - 1) && h0 != null){ hiB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[h0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--p4"), opacity:0.08, line:{width:0}, layer:"below"}); h0 = null; } });
+  // 调仓触发点:在指数子图上标出每次档位变化和每个联储宽松事件
+  const MK = (() => {
+    const evAt = [];  // [入场日下标, 日期, 名称]:事件第二天起算
+    if (G.mode === "D") for (const [d, nm] of G.qe_events){ const k = G.dates.findIndex(x => x > d); if (k > 0) evAt.push([k, d, nm]); }
+    const evFor = i => { let e = null; for (const x of evAt) if (x[0] <= i && i - x[0] < G.qe_hold) e = x; return e; };
+    const tierName = v => v >= 2 ? "宽松加码" : v >= 1 ? "正常持有" : "风险资产减半";
+    const g = {cut: [], up: [], fed: [], fedx: [], end: []}, push = (k, i, t) => g[k].push([i, t]);
+    const used = new Set();
+    for (let i = 1; i < n; i++){
+      const p = G.sig[i - 1], q = G.sig[i]; if (p === q) continue;
+      const d = G.dates[i], e = evFor(i);
+      if (q < 1) push("cut", i, `${d}<br>流动性综合指数 20 日均值连续 20 天低于 35<br>→ ${tierName(q)}`);
+      else if (p < 1){ push("up", i, `${d}<br>流动性综合指数 20 日均值连续 20 天高于 50<br>→ ${tierName(q)}` + (q >= 2 && e ? `(仍在联储 ${e[1]} 宽松事件一年内)` : "")); }
+      else if (q >= 2 && e){ push("fed", i, `${d}<br>联储 ${e[1]}:${e[2]}<br>→ 宽松加码,持有约一年`); used.add(e[0]); }
+      else if (p >= 2) push("end", i, `${d}<br>宽松加码期满(最后一次宽松事件后约一年)<br>→ ${tierName(q)}`);
+    }
+    for (const [k, d, nm] of evAt){ if (used.has(k) || k >= n) continue;
+      const st = G.sig[k];
+      push("fedx", k, `${G.dates[k]}<br>联储 ${d}:${nm}<br>` + (st < 1 ? "当时处于减半状态,减半优先,不加码" : "已在加码期内,持有期从这天起重新算一年")); }
+    const S = {cut: ["指数触发减半", "triangle-down", "--tight"], up: ["指数触发恢复", "triangle-up", "--loose"],
+               fed: ["联储宽松事件 → 加码", "diamond", "--p4"], fedx: ["联储宽松事件(未改变档位)", "diamond-open", "--p4"], end: ["加码期满", "square", "--muted"]};
+    const sz = window.innerWidth < 600 ? 8 : 11;
+    return Object.entries(g).filter(([, v]) => v.length).map(([k, v]) => ({x: v.map(r => G.dates[r[0]]), y: v.map(r => G.sm[r[0]]), text: v.map(r => r[1]),
+      type:"scatter", mode:"markers", name: S[k][0], yaxis:"y", hovertemplate:"%{text}<extra></extra>",
+      marker:{symbol: S[k][1], size: sz, color: css(S[k][2]), line:{color: k === "fedx" ? css(S[k][2]) : css("--card"), width: k === "fedx" ? 2 : 1}}}));
+  })();
   const N = G.nav;
   const NVS = {timed: ["按本图调仓的净值", "--nav", 2.4, "solid"], spy: ["美股大盘 SPY", "--p1", 1.6, "solid"],
                btc: ["比特币", "--p2", 1.6, "solid"], hold: ["同比例不择时", "--muted", 1.4, "dot"]};
@@ -797,6 +823,7 @@ else {
     }
     NV = N ? {s0, norm} : null;
     const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"流动性综合指数 20 日均值", hovertemplate:"流动性综合指数 %{y:.1f}<extra></extra>"}];
+    tr.push(...MK);
     names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
     Object.entries(NVS).forEach(([k, [nm, c, w, dash]]) => { if (norm[k]) tr.push({x: G.dates, y: norm[k], type:"scatter", mode:"lines", name: nm,
       visible: navOn(k) ? true : "legendonly", line:{color: css(c), width: w, dash}, xaxis:"x", yaxis:"y3", hovertemplate: nm + " %{y:.2f} 元<extra></extra>"}); });
@@ -807,7 +834,7 @@ else {
       yaxis3:{domain:D3[2], type:"log", visible: !!anyNav, gridcolor: css("--grid"), title:{text:"净值(元,对数)"}, tickformat: range === "all" ? ",~g" : ".2f"},
       xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[G.dates[s0], G.dates[n - 1]]}, showlegend:false, margin:{l:64, r:16, t:6, b:30}}), cfg);
     const last = k => norm[k] ? norm[k][n - 1] : null, f = v => v == null ? "—" : v.toFixed(2) + " 元";
-    document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数(本仓库自建,0–100,20 日均值),中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
+    document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数(本仓库自建,0–100,20 日均值),上面的记号是每次调仓的触发点(▼ 指数触发减半,▲ 指数触发恢复,◆ 联储宽松事件触发加码,◇ 联储宽松事件但没改变档位,■ 加码期满;鼠标移上去看原因),中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
       + `到 ${G.dates[n - 1]}:按本图调仓 <b>${f(last("timed"))}</b>,同比例不择时 ${f(last("hold"))},SPY ${f(last("spy"))},比特币 ${f(last("btc"))}`
       + (range === "all" ? `(比特币从有价格的 ${N.btc_first} 起算 1 元)` : "") + "。"
       + `<br>净值怎么算:各类资产对应 比特币 = BTC 现货价格,美股 = VTI,海外股 = VXUS(2011 年前用 EFA 接上),美债 = IEF,现金 = 联邦基金利率(按天计息);美股、债券 ETF 用复权价(含分红)。`
