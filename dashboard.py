@@ -169,6 +169,8 @@ th{color:var(--muted);font-weight:600}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:760px){.grid2{grid-template-columns:1fr}.big{font-size:44px}.chart{height:300px}}
 .note{color:var(--muted);font-size:13px;margin-top:8px}
+.pmbox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px}
+.pmbox select{font:inherit;padding:2px 4px;max-width:100%}
 .scroll{overflow-x:auto}
 select{max-width:100%}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -220,6 +222,12 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
     </div>
     <div id="cGuide" class="chart" style="height:600px;margin-top:6px"></div>
     <div class="note" id="gdNavNote"></div>
+    <div class="pmbox" id="pmBox">
+      <div class="row" style="gap:8px;align-items:center;margin:0"><b>Polymarket 对联储决议的押注</b><select id="pmSel"></select></div>
+      <div class="sub" id="pmHead" style="margin-top:4px"></div>
+      <div id="cPm" class="chart" style="height:280px"></div>
+      <div class="note">鼠标移到上图的问号上(手机上点一下),这里就换成那次会议;下拉框里也能选过去的会议,看提前几天市场就押对了。每条线是一个结果的押注价格(≈ 市场认为的概率),横轴是距决议公布还有几天。绿色底色是历史可靠度:按第三方研究(GitHubMagnus/polymarket-fed-decisions,2024-09 至 2026-06 共 15 次会议,严格到幅度),会前 1–2 天押注最高的一项 15 次全对,会前 3–10 天 14 次对,唯一一次错是 2024-09 实际降 50 bp、市场押 25 bp(方向对、幅度错);另一份 29 次会议的研究为会前 1 天 29/29、会前 7 天 28/29。价格在你的浏览器里直接向 Polymarket 公开接口实时读取,取不到时会说明。只作参考,不进入流动性指数和调仓规则(回测加入预期没有改善)。</div>
+    </div>
     <div class="note">把鼠标移到图上任意一天(手机上点一下),上面就显示那一天的操作建议;移开或在最右端就是今天的建议。上图:流动性综合指数 20 日均值,红区 = 低于 35,绿区 = 高于 50,深绿 = 高于 70。下图:每天各资产的建议比例。三档规则:① 20 日均值低于 35 连续 20 天 → 减半(比特币 20%,股票减半,其余放现金),高于 50 连续 20 天 → 恢复正常(比特币 40%);② 美联储任一大规模宽松事件(QE、紧急贷款工具、停止或放慢缩表、购买短债补充准备金等)的第二天 → 宽松加码(比特币 70%、股票 25%、美债 5%),持有约一年。减半信号优先:2025-10/12 联储宣布停止缩表和买短债时,指数已处在减半状态,所以现在没有加码;点“2004 年至今”可以看 2008–09、2010–13、2019–21、2023–25 年等宽松期规则会怎么建议(紫色底色 = 加码,红色底色 = 减半)。下面的净值曲线说明了 2024 年前比特币怎么计算。比例是假设的,只是规则输出,不是投资建议。</div>
   </div>
 
@@ -787,6 +795,7 @@ else {
   const FM = (D.fomc || []).filter(e => e.d > lastD && e.d <= futEnd);
   const fomcLast = (D.fomc || []).reduce((m, e) => e.d > m ? e.d : m, "");
   const WK = "日一二三四五六";
+  const pmTop = {};   // Polymarket 目前最高的选项,取到后写进问号的悬停说明
   const zone = (a, b, c) => ({type:"rect", xref:"x", yref:"y", x0:G.dates[0], x1:lastD, y0:a, y1:b, fillcolor: css(c), line:{width:0}, layer:"below"});
   const lowB = []; let s0 = null;
   G.sig.forEach((p, i) => { if (p < 1 && s0 == null) s0 = i; if ((p >= 1 || i === n - 1) && s0 != null){ lowB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[s0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--tight"), opacity:0.07, line:{width:0}, layer:"below"}); s0 = null; } });
@@ -846,7 +855,7 @@ else {
     if (FM.length) tr.push({x: FM.map(e => e.d), y: fy, type:"scatter", mode:"markers+text", name:"未来联储会议", yaxis:"y", cliponaxis:false,
       text: FM.map(() => "?"), textposition:"middle center", textfont:{color: css("--p4"), size: mob ? 11 : 14, family:"Arial Black, Arial, sans-serif"},
       marker:{symbol:"circle", size: isz, color: css("--card"), line:{color: css("--p4"), width: 2}},
-      customdata: FM.map(e => `${e.d}(周${WK[new Date(e.d + "T00:00:00Z").getUTCDay()]})<br>FOMC 议息会议,结果待公布` + (e.sep ? "<br>同时公布经济预测和点阵图" : "") + "<br>美东时间下午 2 点公布(北京时间次日凌晨 2–3 点)"),
+      customdata: FM.map(e => `${e.d}(周${WK[new Date(e.d + "T00:00:00Z").getUTCDay()]})<br>FOMC 议息会议,结果待公布` + (e.sep ? "<br>同时公布经济预测和点阵图" : "") + "<br>美东时间下午 2 点公布(北京时间次日凌晨 2–3 点)" + (pmTop[e.d] ? "<br>Polymarket " + pmTop[e.d] : "")),
       hovertemplate:"%{customdata}<extra></extra>"});
     names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
     Object.entries(NVS).forEach(([k, [nm, c, w, dash]]) => { if (norm[k]) tr.push({x: G.dates, y: norm[k], type:"scatter", mode:"lines", name: nm,
@@ -868,7 +877,7 @@ else {
       + `<br>净值怎么算:各类资产对应 比特币 = BTC 现货价格,美股 = VTI,海外股 = VXUS(2011 年前用 EFA 接上),美债 = IEF,现金 = 联邦基金利率(按天计息);美股、债券 ETF 用复权价(含分红)。`
       + `每天按当天的建议比例再平衡(相当于持续调仓),信号次日执行,换手部分扣 0.05% 交易成本,不计税。比特币 2014-09 之前没有价格,那份比例当作现金;2024-01 之前用的是现货价格,当时还买不到 ETF。`
       + `<br><span style="color:${css("--tight")}">红色虚线</span> = 现在(最新数据日 ${lastD}),右边是还没发生的日子,所以留白;`
-      + `<span style="color:${css("--p4")}">圆圈问号</span> = 未来约 3 个月内的美联储议息会议决议日(日程取自美联储官网,结果待公布,鼠标移上去或点一下看详情)。`
+      + `<span style="color:${css("--p4")}">圆圈问号</span> = 未来约 3 个月内的美联储议息会议决议日(日程取自美联储官网,结果待公布,鼠标移上去或点一下看详情,图下方同时显示这次会议的 Polymarket 押注走势)。`
       + (fomcLast < futEnd ? `<b>联储日程只维护到 ${fomcLast},需要在 watch.py 的 FOMC 列表补上新公布的日期。</b>` : "")
       + `<br>“同比例不择时”= 一直按正常比例(比特币 40%、VTI 25%、VXUS 10%、IEF 15%、现金 10%)持有,用来看择时本身多赚还是少赚。历史模拟,不是投资建议。`;
     show(n - 1);
@@ -892,6 +901,137 @@ else {
   };
   el.addEventListener("mousemove", hoverMode, true);
   el.addEventListener("touchstart", hoverMode, {capture: true, passive: true});
+  // Polymarket:每次联储会议各结果的押注概率,横轴 = 距决议公布的天数。只作参考,不进入指数和调仓规则
+  {
+    const GAM = "https://gamma-api.polymarket.com", CLOB = "https://clob.polymarket.com", DAY = 86400;
+    // 已核对过的事件 slug(来自 GitHubMagnus/polymarket-fed-decisions);其余会议按名字搜索
+    const KNOWN = {"2024-09-18":"fed-interest-rates-september-2024","2024-11-07":"fed-interest-rates-november-2024","2024-12-18":"fed-interest-rates-december-2024",
+      "2025-01-29":"fed-interest-rates-january-2025","2025-03-19":"fed-decision-in-march","2025-05-07":"fed-decision-in-may-2025","2025-06-18":"fed-decision-in-june",
+      "2025-07-30":"fed-decision-in-july","2025-09-17":"fed-decision-in-september","2025-10-29":"fed-decision-in-october","2025-12-10":"fed-decision-in-december",
+      "2026-01-28":"fed-decision-in-january","2026-03-18":"fed-decision-in-march-885","2026-04-29":"fed-decision-in-april","2026-06-17":"fed-decision-in-june-825",
+      "2026-07-29":"fed-decision-in-july-181"};
+    const MON = ["january","february","march","april","may","june","july","august","september","october","november","december"];
+    const sel = document.getElementById("pmSel"), head = document.getElementById("pmHead"), pmEl = document.getElementById("cPm");
+    let reached = false, cur = null;
+    const tj = async (url, ms = 15000) => {
+      const c = new AbortController(), to = setTimeout(() => c.abort(), ms);
+      try { const r = await fetch(url, {signal: c.signal}); if (!r.ok) throw new Error("HTTP " + r.status); const j = await r.json(); reached = true; return j; }
+      finally { clearTimeout(to); }
+    };
+    // 决议公布:美东下午 2 点(夏令时 18:00 UTC,冬令时 19:00 UTC)
+    const decTs = d => { const m = +d.slice(5, 7); return Date.parse(d + (m >= 3 && m <= 10 ? "T18:00:00Z" : "T19:00:00Z")) / 1000; };
+    const label = q => {
+      const s = (q || "").toLowerCase(); if (/another level/.test(s)) return null;
+      if (/no change/.test(s)) return ["不变", 0];
+      let m = s.match(/decreas\w* (?:interest )?rates? by (\d+)(\+)?/); if (m) return [`降息 ${m[1]}${m[2] ? "+" : ""} bp`, -m[1]];
+      m = s.match(/increas\w* (?:interest )?rates? by (\d+)(\+)?/); if (m) return [`加息 ${m[1]}${m[2] ? "+" : ""} bp`, +m[1]];
+      return null;
+    };
+    const okEv = (ev, d) => {
+      if (!ev || !Array.isArray(ev.markets)) return false;
+      if (ev.endDate && Math.abs(Date.parse(ev.endDate) / 1000 - decTs(d)) > 25 * DAY) return false;
+      const mn = MON[+d.slice(5, 7) - 1], y = d.slice(0, 4);
+      return ev.markets.some(m => { const q = (m.question || "").toLowerCase(); if (!label(q) || !q.includes(mn)) return false; const ys = q.match(/20\d\d/); return !ys || ys[0] === y; });
+    };
+    const bySlug = async s => { const a = await tj(`${GAM}/events?slug=${encodeURIComponent(s)}`); return Array.isArray(a) ? a : []; };
+    const findEvent = async d => {
+      const mn = MON[+d.slice(5, 7) - 1], y = d.slice(0, 4);
+      for (const s of [KNOWN[d], `fed-decision-in-${mn}-${y}`, `fed-decision-in-${mn}`].filter(Boolean)){
+        try { const ev = (await bySlug(s)).find(e => okEv(e, d)); if (ev) return ev; } catch (e) {}
+      }
+      try {
+        const j = await tj(`${GAM}/public-search?q=${encodeURIComponent("fed decision in " + mn)}&limit_per_type=20`);
+        for (const e of (j.events || []).filter(e => /fed/i.test(e.title || "") && (e.title || "").toLowerCase().includes(mn))){
+          const ev = okEv(e, d) && e.markets.every(m => m.clobTokenIds) ? e : (await bySlug(e.slug)).find(x => okEv(x, d));
+          if (ev) return ev;
+        }
+      } catch (e) {}
+      try { const a = await tj(`${GAM}/events?tag_slug=fed-rates&closed=false&limit=100`); const ev = (a || []).find(e => okEv(e, d)); if (ev) return ev; } catch (e) {}
+      return null;
+    };
+    // 价格历史:进行中的市场先用一个月区间一次取完;否则按 6 天一段取(接口拒绝太长的时间段)
+    const hist = async (tok, a, b, live) => {
+      if (live) try { const j = await tj(`${CLOB}/prices-history?market=${tok}&interval=1m&fidelity=60`); if (j.history && j.history.length) return j.history; } catch (e) {}
+      const segs = []; for (let s = a; s < b; s += 6 * DAY) segs.push([s, Math.min(s + 6 * DAY, b)]);
+      const parts = await Promise.all(segs.map(([s, e]) => tj(`${CLOB}/prices-history?market=${tok}&startTs=${s}&endTs=${e}&fidelity=60`).then(j => j.history || []).catch(() => [])));
+      return parts.flat();
+    };
+    const cache = {};
+    const load = d => cache[d] || (cache[d] = (async () => {
+      const ev = await findEvent(d); if (!ev) return {err: reached ? "nf" : "net"};
+      const T = decTs(d), now = Date.now() / 1000, live = T > now, b = Math.floor(Math.min(now, T)), a = Math.floor((live ? now : T) - 30 * DAY);
+      const ms = ev.markets.map(m => {
+        const L = label(m.question); if (!L) return null;
+        let tok, out, px; try { tok = JSON.parse(m.clobTokenIds); out = JSON.parse(m.outcomes); px = JSON.parse(m.outcomePrices || "[]"); } catch (e) { return null; }
+        const yi = out.indexOf("Yes"); if (yi < 0 || !tok[yi]) return null;
+        return {name: L[0], k: L[1], tok: tok[yi], fin: +px[yi]};
+      }).filter(Boolean).sort((x, y) => x.k - y.k);
+      await Promise.all(ms.map(async m => { m.h = (await hist(m.tok, a, b, live).catch(() => [])).filter(r => r.t >= a && r.t <= b).sort((x, y) => x.t - y.t); }));
+      const got = ms.filter(m => m.h.length);
+      return got.length ? {ev, T, live, ms: got, a, b} : {err: "hist", ev};
+    })().then(r => { if (r.err) delete cache[d]; return r; }));
+    const at = (m, t) => { let v = null; for (const r of m.h){ if (r.t > t) break; v = Math.min(Math.max(+r.p, 0), 1); } return v; };
+    const top = (R, t) => R.ms.map(m => [m, at(m, t)]).filter(x => x[1] != null).sort((x, y) => y[1] - x[1]);
+    const pct = v => (v * 100).toFixed(v >= 0.995 || v < 0.005 ? 0 : v < 0.1 ? 1 : 0) + "%";
+    const colK = k => css(k <= -50 ? "--p1" : k < 0 ? "--p5" : k === 0 ? "--ink" : k < 50 ? "--p3" : "--p2");
+    const bj = ts => new Date(ts * 1000 + 8 * 3600e3).toISOString().slice(5, 16).replace("T", " ").replace("-", "/");
+    const setIcon = () => {   // 把目前最高的选项写进图上问号的悬停说明
+      const gd = document.getElementById("cGuide"), ti = (gd.data || []).findIndex(t => t.name === "未来联储会议"); if (ti < 0) return;
+      const cd = gd.data[ti].customdata.map((s, j) => s.split("<br>Polymarket")[0] + (pmTop[FM[j].d] ? "<br>Polymarket " + pmTop[FM[j].d] : ""));
+      Plotly.restyle(gd, {customdata: [cd]}, [ti]);
+    };
+    const render = async d => {
+      cur = d; head.innerHTML = `正在从 Polymarket 取 ${d} 会议的押注价格…`; Plotly.purge(pmEl); pmEl.style.display = "none";
+      const R = await load(d); if (cur !== d) return;
+      if (R.err){
+        const link = R.ev ? `https://polymarket.com/event/${R.ev.slug}` : "https://polymarket.com";
+        head.innerHTML = (R.err === "net" ? "暂时取不到 Polymarket 数据(网络不通或浏览器拦截了跨域请求)。"
+          : R.err === "nf" ? `Polymarket 上没找到 ${d} 这次会议的市场(可能还没开盘)。` : "找到了这次会议的市场,但暂时取不到价格历史。")
+          + ` <a href="${link}" target="_blank" rel="noopener">去 Polymarket 看</a> · <a href="#" id="pmRetry">重试</a>`;
+        const rt = document.getElementById("pmRetry"); if (rt) rt.onclick = e => { e.preventDefault(); render(d); };
+        return;
+      }
+      pmEl.style.display = "";
+      const x = t => (t - R.T) / DAY, mob = window.innerWidth < 600;
+      const tr = R.ms.map(m => ({x: m.h.map(r => x(r.t)), y: m.h.map(r => Math.min(Math.max(+r.p, 0), 1)), type: "scatter", mode: "lines", name: m.name,
+        line: {color: colK(m.k), width: 2, shape: "hv"}, hovertemplate: m.name + " %{y:.0%}<extra></extra>"}));
+      const xl = Math.min(-30, Math.floor(x(R.a)));
+      const sh = [{type:"rect", xref:"x", yref:"paper", x0:-10, x1:-2, y0:0, y1:1, fillcolor: css("--band-loose"), opacity:0.5, line:{width:0}, layer:"below"},
+                  {type:"rect", xref:"x", yref:"paper", x0:-2, x1:0, y0:0, y1:1, fillcolor: css("--band-loose"), line:{width:0}, layer:"below"}];
+      const an = [{xref:"x", yref:"paper", x:-6, y:0.99, yanchor:"top", showarrow:false, text: mob ? "3–10 天<br>14/15" : "会前 3–10 天<br>过去 15 次押对 14 次", font:{size: mob ? 9 : 11, color: css("--muted")}},
+                  {xref:"x", yref:"paper", x:-1, y:0.99, yanchor:"top", showarrow:false, text: mob ? "1–2天<br>15/15" : "1–2 天<br>15/15", font:{size: mob ? 9 : 11, color: css("--muted")}}];
+      if (R.live){ const xn = x(R.b); sh.push({type:"line", xref:"x", yref:"paper", x0:xn, x1:xn, y0:0, y1:1, line:{color: css("--tight"), width:1.4, dash:"dash"}});
+        an.push({xref:"x", yref:"paper", x:xn, y:0.99, xanchor:"right", yanchor:"top", xshift:-3, showarrow:false, text:"现在", font:{size:11, color: css("--tight")}}); }
+      Plotly.react(pmEl, tr, baseLayout({shapes: sh, annotations: an, showlegend: true, legend: {orientation:"h", y: -0.28, font:{size: mob ? 10 : 12}},
+        xaxis: {range: [xl, 0.3], gridcolor: css("--grid"), zeroline: false, dtick: mob ? 10 : 5, hoverformat: ".1f", title: {text: "距决议公布还有几天(0 = 公布时刻)", font: {size: 11}}},
+        yaxis: {range: [0, 1.02], tickformat: ".0%", gridcolor: css("--grid"), title: {text: "押注概率", font: {size: 11}}},
+        margin: {l: 52, r: 12, t: 8, b: 60}}), cfg);
+      const link = `<a href="https://polymarket.com/event/${R.ev.slug}" target="_blank" rel="noopener">Polymarket 原页面</a>`;
+      if (R.live){
+        const tp = top(R, R.b), days = Math.max((R.T - R.b) / DAY, 0);
+        pmTop[d] = tp.length ? `目前最高:${tp[0][0].name} ${pct(tp[0][1])}` : "";
+        head.innerHTML = `<b>${d} 会议</b>(还有 ${days.toFixed(1)} 天):Polymarket 目前最高 <b style="color:${colK(tp[0][0].k)}">${tp[0][0].name} ${pct(tp[0][1])}</b>`
+          + tp.slice(1, 3).map(([m, v]) => `,${m.name} ${pct(v)}`).join("") + `(北京时间 ${bj(R.b)} 的价格)· ${link}`;
+        setIcon();
+      } else {
+        const win = R.ms.filter(m => m.fin >= 0.95)[0];
+        const cells = [10, 7, 3, 1].map(n => { const tp = top(R, R.T - n * DAY); if (!tp.length) return null;
+          const hit = win ? (tp[0][0] === win ? " ✓" : " ✗") : ""; return `会前 ${n} 天 ${tp[0][0].name} ${pct(tp[0][1])}${hit}`; }).filter(Boolean);
+        head.innerHTML = `<b>${d} 会议</b>,实际结果:<b>${win ? win.name : "未结算"}</b>。各时点押注最高的一项:` + cells.join(" · ") + ` · ${link}`;
+      }
+    };
+    const past = [...new Set([...Object.keys(KNOWN), ...(D.fomc || []).map(e => e.d)])].filter(d => d >= "2024-09-18" && d <= lastD).sort().reverse();
+    sel.innerHTML = FM.map(e => `<option value="${e.d}">${+e.d.slice(5, 7)}/${+e.d.slice(8)} 会议(即将公布)</option>`).join("")
+      + (past.length ? `<optgroup label="过去的会议(看提前几天押对没有)">` + past.map(d => `<option value="${d}">${d}(已公布)</option>`).join("") + "</optgroup>" : "");
+    sel.onchange = () => render(sel.value);
+    const pick = d => { if (d === cur) return; sel.value = d; render(d); };
+    const onIcon = ev => { const p = ev.points && ev.points[0]; if (p && p.data && p.data.name === "未来联储会议") pick(String(p.x).slice(0, 10)); };
+    el.on("plotly_hover", onIcon); el.on("plotly_click", onIcon);
+    // 页面打开时先取最近一次未来会议,然后顺带取其余未来会议,让每个问号的悬停说明都带上目前最高的选项
+    if (FM.length) render(FM[0].d).then(() => FM.slice(1).reduce((p, e) => p.then(() => load(e.d)).then(R => {
+      if (R && !R.err){ const tp = top(R, R.b); if (tp.length){ pmTop[e.d] = `目前最高:${tp[0][0].name} ${pct(tp[0][1])}`; setIcon(); } } }), Promise.resolve()));
+    else if (past.length) render(past[0]);
+  }
 }
 
 // 综合组合
