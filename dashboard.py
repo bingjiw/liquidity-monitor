@@ -122,7 +122,7 @@ TEMPLATE = r"""<!doctype html>
   --accent:#2f6fde; --tight:#d64545; --semitight:#e8913a; --neutral:#8a94a3; --semiloose:#57b26a; --loose:#2e8b57;
   --band-tight:rgba(214,69,69,.10); --band-semitight:rgba(232,145,58,.10); --band-neutral:rgba(138,148,163,.08);
   --band-semiloose:rgba(87,178,106,.10); --band-loose:rgba(46,139,87,.13);
-  --p1:#2f6fde; --p2:#e8913a; --p3:#d64545; --p4:#7b5cd6; --p5:#2aa198;
+  --p1:#2f6fde; --p2:#e8913a; --p3:#d64545; --p4:#7b5cd6; --p5:#2aa198; --nav:#d0219a;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -130,7 +130,7 @@ TEMPLATE = r"""<!doctype html>
     --accent:#6b9cff; --tight:#ff6b6b; --semitight:#f0a35a; --neutral:#8d97a6; --semiloose:#6cc87e; --loose:#43b27a;
     --band-tight:rgba(255,107,107,.12); --band-semitight:rgba(240,163,90,.12); --band-neutral:rgba(141,151,166,.08);
     --band-semiloose:rgba(108,200,126,.12); --band-loose:rgba(67,178,122,.15);
-    --p1:#6b9cff; --p2:#f0a35a; --p3:#ff6b6b; --p4:#a58bff; --p5:#3cc2b5;
+    --p1:#6b9cff; --p2:#f0a35a; --p3:#ff6b6b; --p4:#a58bff; --p5:#3cc2b5; --nav:#ff5cc8;
   }
 }
 *{box-sizing:border-box}
@@ -779,7 +779,7 @@ else {
   const hiB = []; let h0 = null;
   G.sig.forEach((p, i) => { if (p >= 2 && h0 == null) h0 = i; if ((p < 2 || i === n - 1) && h0 != null){ hiB.push({type:"rect", xref:"x", yref:"paper", x0:G.dates[h0], x1:G.dates[i], y0:0, y1:1, fillcolor: css("--p4"), opacity:0.08, line:{width:0}, layer:"below"}); h0 = null; } });
   const N = G.nav;
-  const NVS = {timed: ["按本图调仓的净值", "--ink", 2.4, "solid"], spy: ["美股大盘 SPY", "--p1", 1.6, "solid"],
+  const NVS = {timed: ["按本图调仓的净值", "--nav", 2.4, "solid"], spy: ["美股大盘 SPY", "--p1", 1.6, "solid"],
                btc: ["比特币", "--p2", 1.6, "solid"], hold: ["同比例不择时", "--muted", 1.4, "dot"]};
   document.querySelectorAll(".nvk").forEach(e => e.style.color = css(NVS[e.dataset.k][1]));
   const navOn = k => { const c = document.querySelector(`[data-nav="${k}"]`); return c && c.checked; };
