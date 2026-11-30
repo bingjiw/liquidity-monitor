@@ -171,6 +171,11 @@ th{color:var(--muted);font-weight:600}
 .note{color:var(--muted);font-size:13px;margin-top:8px}
 .pmbox{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-top:10px}
 .pmbox select{font:inherit;padding:2px 4px;max-width:100%}
+.pmi{margin-top:8px;font-size:14px}
+.pmsc{background:var(--bg);border-radius:8px;padding:6px 10px;margin:6px 0}
+.pmsc ul{margin:4px 0 0;padding-left:18px}
+.pmsc li{margin:2px 0}
+.pmt{font-weight:600}
 .scroll{overflow-x:auto}
 select{max-width:100%}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -226,6 +231,7 @@ details{margin-top:10px} summary{cursor:pointer;color:var(--accent)}
       <div class="row" style="gap:8px;align-items:center;margin:0"><b>Polymarket 对联储决议的押注</b><select id="pmSel"></select></div>
       <div class="sub" id="pmHead" style="margin-top:4px"></div>
       <div id="cPm" class="chart" style="height:280px"></div>
+      <div id="pmInterp"></div>
       <div class="note">鼠标移到上图的问号上(手机上点一下),这里就换成那次会议;下拉框里也能选过去的会议,看提前几天市场就押对了。每条线是一个结果的押注价格(≈ 市场认为的概率),横轴是距决议公布还有几天。绿色底色是历史可靠度:按第三方研究(GitHubMagnus/polymarket-fed-decisions,2024-09 至 2026-06 共 15 次会议,严格到幅度),会前 1–2 天押注最高的一项 15 次全对,会前 3–10 天 14 次对,唯一一次错是 2024-09 实际降 50 bp、市场押 25 bp(方向对、幅度错);另一份 29 次会议的研究为会前 1 天 29/29、会前 7 天 28/29。价格在你的浏览器里直接向 Polymarket 公开接口实时读取,取不到时会说明。只作参考,不进入流动性指数和调仓规则(回测加入预期没有改善)。</div>
     </div>
     <div class="note">把鼠标移到图上任意一天(手机上点一下),上面就显示那一天的操作建议;移开或在最右端就是今天的建议。上图:流动性综合指数 20 日均值,红区 = 低于 35,绿区 = 高于 50,深绿 = 高于 70。下图:每天各资产的建议比例。三档规则:① 20 日均值低于 35 连续 20 天 → 减半(比特币 20%,股票减半,其余放现金),高于 50 连续 20 天 → 恢复正常(比特币 40%);② 美联储任一大规模宽松事件(QE、紧急贷款工具、停止或放慢缩表、购买短债补充准备金等)的第二天 → 宽松加码(比特币 70%、股票 25%、美债 5%),持有约一年。减半信号优先:2025-10/12 联储宣布停止缩表和买短债时,指数已处在减半状态,所以现在没有加码;点“2004 年至今”可以看 2008–09、2010–13、2019–21、2023–25 年等宽松期规则会怎么建议(紫色底色 = 加码,红色底色 = 减半)。下面的净值曲线说明了 2024 年前比特币怎么计算。比例是假设的,只是规则输出,不是投资建议。</div>
@@ -980,8 +986,61 @@ else {
       const cd = gd.data[ti].customdata.map((s, j) => s.split("<br>Polymarket")[0] + (pmTop[FM[j].d] ? "<br>Polymarket " + pmTop[FM[j].d] : ""));
       Plotly.restyle(gd, {customdata: [cd]}, [ti]);
     };
+    // 如果按市场押注实现,对未来流动性的影响:事先写好的情景规则,按目前押注最高的结果和概率挑选。规则推断,只作参考
+    const SC = {
+      cut50: ["大幅降息(50 bp 或以上)", [
+        ["D 利率与政策", "政策利率一次下调 50 bp 以上,短端利率和美元借贷成本明显下降,这一项转向宽松。"],
+        ["B 回购管道", "SOFR 等回购利率会跟着整体下移,但 SOFR 与准备金利率 IORB 的价差反映的是准备金够不够,降息本身解决不了;要看联储是否同时多买短债或放宽常备回购(SRF)。"],
+        ["A 钱的数量", "降息不直接增加准备金。只有同时宣布停止缩表、购债等措施,数量面才会明显改善,而那属于本页规则里的“联储大规模宽松事件”,第二天就会触发加码。"],
+        ["C 信用 / E 美元", "历史上一次降 50 bp 多发生在经济或金融压力上升时(2001、2007–08、2020、2024-09),信用利差短期不一定收窄,要看降息的原因;美元通常走弱,海外美元融资压力减轻。"]]],
+      cut25: ["降息 25 bp", [
+        ["D 利率与政策", "按预期降 25 bp,大部分已经提前反映在短端利率和期货价格里,公布当天冲击小,这一项温和改善。"],
+        ["B 回购管道", "回购利率整体下移约 25 bp,与 IORB 的价差基本不变;回购紧不紧仍取决于准备金多少。"],
+        ["A 钱的数量", "对数量面基本没有直接影响。重点看声明里有没有资产负债表的新安排(缩表节奏、购买短债)。"],
+        ["C 信用 / E 美元", "预期内的降息对信用利差影响有限;如果同时暗示后面还会继续降,通常对信用和风险资产偏正面,美元偏弱。"]]],
+      hold: ["维持利率不变", [
+        ["D 利率与政策", "政策利率不变,这一项不因决议本身而变,变化来自声明措辞、点阵图和记者会对下一次会议的暗示。"],
+        ["A 钱的数量 / B 回购管道", "流动性主要由数量面决定:银行准备金、财政部 TGA、逆回购余额和联储资产负债表操作,这些不随利率决议变化。"],
+        ["C 信用 / E 美元", "如果市场本来就押不变,影响很小;如果此前有相当一部分押注降息、最后不变,属于偏鹰的意外,短期信用利差和美元可能偏紧。"]]],
+      hike25: ["加息 25 bp", [
+        ["D 利率与政策", "短端借贷成本上升,这一项转紧。"],
+        ["B 回购管道", "回购利率整体上移;如果准备金本来就偏少,回购压力可能进一步加大。"],
+        ["A 钱的数量", "加息通常伴随继续缩表,数量面偏紧。"],
+        ["C 信用 / E 美元", "信用利差和美元通常偏紧,对高杠杆借款人(垃圾债、BDC、靠借钱扩张的 AI 公司)压力最大。"]]],
+      hike50: ["大幅加息(50 bp 或以上)", [
+        ["D 利率与政策", "明显收紧,历史上多出现在通胀失控时期(如 2022 年),这一项会大幅转紧。"],
+        ["B 回购 / A 数量", "回购利率快速上移,常与加快缩表同时出现,数量面和回购面都偏紧。"],
+        ["C 信用 / E 美元", "信用利差扩大、美元走强的概率高,风险资产通常承压。"]]]};
+    const scKey = k => k <= -50 ? "cut50" : k < 0 ? "cut25" : k === 0 ? "hold" : k < 50 ? "hike25" : "hike50";
+    const pz = key => { const p = D.pillars && D.pillars[key]; if (!p || !p.z) return null; for (let i = p.z.length - 1; i >= 0; i--) if (p.z[i] != null) return p.z[i]; return null; };
+    const interp = (tp, d) => {
+      const [m1, p1] = tp[0], m2 = tp[1], sm = G.sm[n - 1], tier = G.sig[n - 1], sep = (FM.find(e => e.d === d) || {}).sep;
+      const zone = sm == null ? "—" : sm < 35 ? "紧张区(低于 35)" : sm <= 50 ? "中性区(35–50)" : "宽松区(高于 50)";
+      const tierN = tier >= 2 ? "宽松加码" : tier >= 1 ? "正常持有" : "风险资产减半";
+      const fx = v => (v > 0 ? "+" : "") + v.toFixed(1);
+      const surprise = p1 >= 0.9 ? `这个结果已经基本被市场定价(${pct(p1)}),真的实现时当天冲击通常较小,影响主要来自声明${sep ? "、点阵图" : ""}和记者会对后续路径的表态。`
+        : p1 >= 0.6 ? `这是主流预期(${pct(p1)}),但还有约 ${pct(1 - p1)} 押在其他结果上;如果实现,那部分押注会被修正,冲击中等偏小。`
+        : `市场分歧较大:最高的“${m1.name}”只有 ${pct(p1)},其次“${m2 ? m2[0].name : "—"}” ${m2 ? pct(m2[1]) : "—"}。两种情景都要准备,下面分别列出。`;
+      const keys = [scKey(m1.k)]; if (p1 < 0.6 && m2 && scKey(m2[0].k) !== keys[0]) keys.push(scKey(m2[0].k));
+      const zb = pz("B_repo"), zc = pz("C_credit");
+      const now = `现在:流动性综合指数 20 日均值 <b>${sm == null ? "—" : sm.toFixed(1)}</b>,处在${zone};配置档位“${tierN}”。`
+        + (zb != null ? `回购管道 z = ${fx(zb)}${zb < -1 ? "(偏紧)" : ""},` : "") + (zc != null ? `信用价格 z = ${fx(zc)}${zc < -1 ? "(偏紧)" : ""}。` : "");
+      const tierTxt = k => {
+        const easing = k < 0, tight = k > 0;
+        if (tier < 1) return easing ? `档位方面:决议本身不改变档位。降息如果带动回购、信用、美元等分项改善,指数要回到 50 以上并连续 20 天才会恢复正常持有(现在 ${sm.toFixed(1)},${sm < 35 ? "差得还比较远" : "已经不远"});若同时宣布购债等大规模宽松,减半信号仍然优先,要先恢复才能加码。`
+          : tight ? `档位方面:已经在减半档,加息会让恢复更晚。` : `档位方面:维持减半,恢复要看指数能否连续 20 天高于 50。`;
+        if (tier >= 2) return tight ? `档位方面:加码期仍按原定一年执行,但若指数因收紧连续 20 天低于 35,会直接减半。` : `档位方面:加码期照常持有。`;
+        return easing ? `档位方面:决议本身不改变档位;只有同时宣布购债、停止缩表等大规模宽松,第二天才会加码。`
+          : tight ? `档位方面:加息若推高回购和信用压力,指数连续 20 天低于 35 就会触发减半(现在 ${sm.toFixed(1)})。` : `档位方面:不变,继续看指数本身。`;
+      };
+      return `<div class="pmi"><b>如果按市场押注实现,对未来流动性的影响(规则推断)</b><div class="sub">${surprise}</div>`
+        + keys.map(k => { const [t, rows] = SC[k];
+          return `<div class="pmsc"><div class="pmt">情景:${t}</div><ul>` + rows.map(([a, b]) => `<li><b>${a}</b>:${b}</li>`).join("")
+            + `<li>${tierTxt(k === "hold" ? 0 : k.startsWith("cut") ? -1 : 1)}</li></ul></div>`; }).join("")
+        + `<div class="sub">${now}</div><div class="note">以上是事先写好的情景规则,按 Polymarket 目前押注最高的结果和概率自动挑选,不是预测,也不进入指数和调仓规则。实际影响还取决于声明、资产负债表安排和当时的市场状况。</div></div>`;
+    };
     const render = async d => {
-      cur = d; head.innerHTML = `正在从 Polymarket 取 ${d} 会议的押注价格…`; Plotly.purge(pmEl); pmEl.style.display = "none";
+      cur = d; document.getElementById("pmInterp").innerHTML = ""; head.innerHTML = `正在从 Polymarket 取 ${d} 会议的押注价格…`; Plotly.purge(pmEl); pmEl.style.display = "none";
       const R = await load(d); if (cur !== d) return;
       if (R.err){
         const link = R.ev ? `https://polymarket.com/event/${R.ev.slug}` : "https://polymarket.com";
@@ -1009,9 +1068,11 @@ else {
       const link = `<a href="https://polymarket.com/event/${R.ev.slug}" target="_blank" rel="noopener">Polymarket 原页面</a>`;
       if (R.live){
         const tp = top(R, R.b), days = Math.max((R.T - R.b) / DAY, 0);
+        if (!tp.length){ head.innerHTML = `${d} 会议:暂时没有成交价格 · ${link}`; return; }
         pmTop[d] = tp.length ? `目前最高:${tp[0][0].name} ${pct(tp[0][1])}` : "";
         head.innerHTML = `<b>${d} 会议</b>(还有 ${days.toFixed(1)} 天):Polymarket 目前最高 <b style="color:${colK(tp[0][0].k)}">${tp[0][0].name} ${pct(tp[0][1])}</b>`
           + tp.slice(1, 3).map(([m, v]) => `,${m.name} ${pct(v)}`).join("") + `(北京时间 ${bj(R.b)} 的价格)· ${link}`;
+        if (tp.length) document.getElementById("pmInterp").innerHTML = interp(tp, d);
         setIcon();
       } else {
         const win = R.ms.filter(m => m.fin >= 0.95)[0];
