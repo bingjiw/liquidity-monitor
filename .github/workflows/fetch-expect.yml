@@ -1,0 +1,31 @@
+name: fetch-expect (temporary research)
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/fetch-expect.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p research_data
+          for s in DGS2 DGS1 DTB3 DTB6 DFF DFEDTAR DFEDTARU; do
+            for i in 1 2 3 4; do
+              curl -sf -m 60 -o research_data/$s.csv "https://fred.stlouisfed.org/graph/fredgraph.csv?id=$s&cosd=1999-01-01" && break
+              sleep 10
+            done
+            wc -l research_data/$s.csv || true
+          done
+      - run: |
+          git config user.name "liquidity-bot"
+          git config user.email "liquidity-bot@users.noreply.github.com"
+          git add research_data/
+          git commit -m "Fetch rate-expectation series for research" || true
+          git push
