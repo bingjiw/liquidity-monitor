@@ -272,6 +272,19 @@ def run(idx, cash, R_rules: dict, sm: pd.Series | None = None, fed_assets: pd.Se
                     "alloc": {NAMES[k]: [round(float(v), 3) for v in wd[k]] for k in wd.columns},
                     "mode": GUIDE_MODE, "name": GK, "qe_events": EV, "nl_surge_now": bool(T3e.iloc[-1] >= 2 or nl_surge_flag(net_liq.diff(65)).iloc[-1] >= 1) if net_liq is not None else False, "qe_hold": QE_HOLD,
                     "eq_timed": [None] * npre + eqs[GK], "eq_hold": [None] * npre + eqs["一直持有(不择时)"]}
+    # 流动性择时配置图的净值曲线:从 2004 年起按图上比例每天调仓(同 _daily:次日执行、换手扣 0.05%、现金拿政策利率)。
+    # 比特币那份在有价格之前(2014-09-17 前)拿现金利率;2014-09~2024-01 用 BTC 现货价格(ETF 上市前)。
+    # 页面上按所选时间范围的第一天重新归一到 1。对照:SPY 和 BTC 的复权价格,以及按正常比例一直持有(不择时)。
+    Rn = pd.DataFrame({k: r[k] for k in WEIGHTS})
+    Rn["BTC"] = Rn["BTC"].fillna(cash) if Rn["BTC"] is not None else cash
+    Rn = Rn.fillna(0)
+    navt = (1 + _daily(W(sigs[GK], WEIGHTS, LOOSE), Rn, cash)[gon]).cumprod()
+    navh = (1 + _daily(W(sigs["一直持有(不择时)"], WEIGHTS, LOOSE), Rn, cash)[gon]).cumprod()
+    px = lambda c: [None if pd.isna(v) else round(float(v), 4) for v in m[c].reindex(idx[gon], method="ffill", limit=5)] if c in m else None  # noqa: E731
+    btc = m["BTC"].dropna() if "BTC" in m else None
+    res["guide"]["nav"] = {"timed": [round(float(v), 5) for v in navt], "hold": [round(float(v), 5) for v in navh],
+                           "spy": px("SPY"), "btc": [None if d < btc.index[0] else v for d, v in zip(idx[gon], px("BTC"))] if btc is not None else None,
+                           "btc_first": btc.index[0].strftime("%Y-%m-%d") if btc is not None else None}
     # 今天的建议比例(主方案)
     wt = W(sigs[GK], WEIGHTS, LOOSE).iloc[-1]
     res["today"] = {"signal": float(sigs[GK].iloc[-1]), "name": GK, "date": idx[-1].strftime("%Y-%m-%d"),
