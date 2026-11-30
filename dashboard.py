@@ -415,6 +415,9 @@ __GEARS__
 <script>
 const D = __DATA__;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+// 全站资产顺序:海外股放最后(配置条最右、堆叠图最上层)
+const ASSET_ORDER = ["比特币", "美股 VTI", "美债 IEF", "现金 SGOV", "海外股 VXUS"];
+const assetOrder = ks => ks.slice().sort((a, b) => (ASSET_ORDER.indexOf(a) + 1 || 99) - (ASSET_ORDER.indexOf(b) + 1 || 99));
 // 比例条图例:每个标签居中对准上方色块;放不下就推开,推得太远就换到下一行(画一条细线连回色块)
 // 比例条图例:每个标签居中对准上方色块。放不下就推开;推得离色块太远就分两行;手机上还放不下就省掉代码(“美股 VTI”→“美股”)
 function layLabels(el, items){
@@ -736,7 +739,7 @@ else {
 // 首页操作指引
 if (!D.bt || !D.bt.portfolio || !D.bt.portfolio.guide){ document.getElementById("guideCard").style.display = "none"; }
 else {
-  const G = D.bt.portfolio.guide, names = Object.keys(G.alloc), n = G.dates.length;
+  const G = D.bt.portfolio.guide, names = assetOrder(Object.keys(G.alloc)), n = G.dates.length;
   const AC = {"比特币": "--p2", "美股 VTI": "--p1", "海外股 VXUS": "--p5", "美债 IEF": "--p4", "现金 SGOV": "--neutral"};
   const col = k => css(AC[k] || "--muted");
   let NV = null;  // 当前时间范围归一后的净值曲线
@@ -1008,7 +1011,7 @@ document.getElementById("calNote").textContent = "金额单位十亿美元。净
 (() => {
   const card = document.getElementById("holdCard");
   if (!D.bt || !D.bt.portfolio || !D.bt.portfolio.guide){ card.style.display = "none"; return; }
-  const G = D.bt.portfolio.guide, names = Object.keys(G.alloc), n = G.dates.length;
+  const G = D.bt.portfolio.guide, names = assetOrder(Object.keys(G.alloc)), n = G.dates.length;
   const target = Object.fromEntries(names.map(k => [k, G.alloc[k][n - 1] || 0]));
   const HC = {"比特币": "--p2", "美股 VTI": "--p1", "海外股 VXUS": "--p5", "美债 IEF": "--p4", "现金 SGOV": "--neutral"};
   const hc = k => css(HC[k] || "--muted");
