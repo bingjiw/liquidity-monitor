@@ -739,18 +739,18 @@ else {
       norm[k] = a.map((v, j) => j < s0 || v == null || b >= n ? null : v / a[b]);
     }
     NV = N ? {s0, norm} : null;
-    const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"综合指数 20 日均值", hovertemplate:"指数均值 %{y:.1f}<extra></extra>"}];
+    const tr = [{x: G.dates, y: G.sm, type:"scatter", mode:"lines", line:{color: css("--ink"), width:1.8}, name:"流动性综合指数 20 日均值", hovertemplate:"流动性综合指数 %{y:.1f}<extra></extra>"}];
     names.forEach(k => tr.push({x: G.dates, y: G.alloc[k], type:"scatter", mode:"lines", stackgroup:"a", line:{width:0.5, color: col(k)}, fillcolor: col(k), name:k, xaxis:"x", yaxis:"y2", hovertemplate: k + " %{y:.0%}<extra></extra>"}));
     Object.entries(NVS).forEach(([k, [nm, c, w, dash]]) => { if (norm[k]) tr.push({x: G.dates, y: norm[k], type:"scatter", mode:"lines", name: nm,
       visible: navOn(k) ? true : "legendonly", line:{color: css(c), width: w, dash}, xaxis:"x", yaxis:"y3", hovertemplate: nm + " %{y:.2f} 元<extra></extra>"}); });
     const anyNav = N && Object.keys(NVS).some(navOn);
     const D3 = anyNav ? [[0.70,1],[0.36,0.65],[0,0.31]] : [[0.62,1],[0,0.56],[0,0]];
     Plotly.react("cGuide", tr, baseLayout({shapes:[zone(0,35,"--band-tight"), zone(50,100,"--band-loose"), zone(70,100,"--band-loose"), ...lowB, ...hiB],
-      yaxis:{domain:D3[0], range:[5,95], gridcolor: css("--grid"), title:{text:"指数"}}, yaxis2:{domain:D3[1], range:[0,1], tickformat:".0%", gridcolor: css("--grid"), title:{text:"建议比例"}},
+      yaxis:{domain:D3[0], range:[5,95], gridcolor: css("--grid"), title:{text:"流动性综合指数<br>(20 日均值)", font:{size:11}}}, yaxis2:{domain:D3[1], range:[0,1], tickformat:".0%", gridcolor: css("--grid"), title:{text:"建议比例"}},
       yaxis3:{domain:D3[2], type:"log", visible: !!anyNav, gridcolor: css("--grid"), title:{text:"净值(元,对数)"}, tickformat: range === "all" ? ",~g" : ".2f"},
-      xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[G.dates[s0], G.dates[n - 1]]}, showlegend:false, margin:{l:56, r:16, t:6, b:30}}), cfg);
+      xaxis:{type:"date", gridcolor: css("--grid"), anchor: anyNav ? "y3" : "y2", range:[G.dates[s0], G.dates[n - 1]]}, showlegend:false, margin:{l:64, r:16, t:6, b:30}}), cfg);
     const last = k => norm[k] ? norm[k][n - 1] : null, f = v => v == null ? "—" : v.toFixed(2) + " 元";
-    document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数,中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
+    document.getElementById("gdNavNote").innerHTML = !N ? "" : `<b>流动性择时配置图</b>:上=流动性综合指数(本仓库自建,0–100,20 日均值),中=按指数给出的建议比例,下=从 ${G.dates[s0]} 投入 1 元的走势(对数刻度,勾选上面的框显示/隐藏)。`
       + `到 ${G.dates[n - 1]}:按本图调仓 <b>${f(last("timed"))}</b>,同比例不择时 ${f(last("hold"))},SPY ${f(last("spy"))},比特币 ${f(last("btc"))}`
       + (range === "all" ? `(比特币从有价格的 ${N.btc_first} 起算 1 元)` : "") + "。"
       + `<br>净值怎么算:各类资产对应 比特币 = BTC 现货价格,美股 = VTI,海外股 = VXUS(2011 年前用 EFA 接上),美债 = IEF,现金 = 联邦基金利率(按天计息);美股、债券 ETF 用复权价(含分红)。`
