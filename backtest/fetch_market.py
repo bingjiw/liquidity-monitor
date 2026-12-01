@@ -19,7 +19,9 @@ EXTRA = {"GLD": "GLD", "IWM": "IWM", "SOXX": "SOXX", "HYG": "HYG", "^VIX": "VIX_
          "VTI": "VTI", "VXUS": "VXUS", "EFA": "EFA", "IEF": "IEF",
          # 信用模块(credit.py):AI 基建借款人、私募信贷 BDC、BDC / 杠杆贷款 ETF
          "ORCL": "ORCL", "CRWV": "CRWV", "BIZD": "BIZD", "BKLN": "BKLN",
-         "ARCC": "ARCC", "OBDC": "OBDC", "BXSL": "BXSL", "FSK": "FSK"}
+         "ARCC": "ARCC", "OBDC": "OBDC", "BXSL": "BXSL", "FSK": "FSK",
+         # 研究用:等权重标普 500(ETF 含分红;指数只有价格)
+         "RSP": "RSP", "^SPXEW": "SPXEW"}
 # 这些用未复权收盘价:BDC 要和当时公布的每股净值相比,复权价会把过去的价格压低
 UNADJ = {"ARCC", "OBDC", "BXSL", "FSK"}
 OUT = Path(__file__).resolve().parent.parent / "output" / "market.csv"
@@ -73,6 +75,15 @@ def main() -> int:
         df = df[df["SPY"].notna()]
     OUT.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(OUT, float_format="%.4f")
+    # 研究用:等权重 vs 市值加权的长历史(1990 起,价格指数),看 2000–2002
+    try:
+        global START
+        START, keep = "1990-01-01", START
+        pd.DataFrame({"SPXEW": yahoo("^SPXEW"), "GSPC": yahoo("^GSPC"), "SP500TR": yahoo("^SP500TR")}).sort_index().to_csv(
+            OUT.parent / "ew_long.csv", float_format="%.4f")
+        START = keep
+    except Exception as e:  # noqa: BLE001
+        print(f"[警告] 等权重长历史失败: {e}", file=sys.stderr)
     print(f"写入 {OUT}")
     return 0
 
